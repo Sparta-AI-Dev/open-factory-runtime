@@ -1,0 +1,14 @@
+services:
+  ofr:
+    build: ../../..
+    command: ["start", "-f", "/factory", "--listen", "0.0.0.0:8080", "--config", "/config.yaml"]
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      OFR_API_TOKEN: ${OFR_API_TOKEN:?set OFR_API_TOKEN}
+      MONITORING_TOKEN: ${MONITORING_TOKEN:?set MONITORING_TOKEN}
+    volumes:
+      - ../../triggers/webhook:/factory:ro
+      - ./ofr.yaml:/config.yaml:ro
+      - state:/data
+volumes:
+  state: {}

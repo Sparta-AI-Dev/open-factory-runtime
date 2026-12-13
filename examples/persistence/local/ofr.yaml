@@ -1,0 +1,3 @@
+storage:
+  state: {type: sqlite, path: .ofr/runtime.db}
+  artifacts: {type: filesystem, path: .ofr/artifacts}

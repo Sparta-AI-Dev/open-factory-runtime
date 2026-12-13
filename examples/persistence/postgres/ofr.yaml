@@ -1,0 +1,5 @@
+storage:
+  state:
+    type: postgres
+    connectionString: {env: OFR_DATABASE_URL}
+  artifacts: {type: filesystem, path: .ofr/artifacts}

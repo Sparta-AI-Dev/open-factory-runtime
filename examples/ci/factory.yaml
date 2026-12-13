@@ -1,0 +1,5 @@
+schemaVersion: "0.1"
+name: ci
+repositories: []
+workerDefaults:
+  harness: {type: mock, model: ""}

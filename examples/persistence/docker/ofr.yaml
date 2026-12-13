@@ -1,0 +1,7 @@
+service:
+  deployment: monitoring
+  clients:
+    observer: {token: OFR_API_TOKEN, permissions: [read]}
+storage:
+  state: {type: sqlite, path: /data/runtime.db}
+  artifacts: {type: filesystem, path: /data/artifacts}

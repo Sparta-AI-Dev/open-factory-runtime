@@ -1,0 +1,27 @@
+schemaVersion: "0.1"
+name: software-team
+repositories: []
+workerDefaults:
+  harness:
+    type: mock
+    model: ""
+blueprint:
+  worker: foreman
+  start: {to: brief}
+  stages:
+    brief:
+      worker: foreman
+      prompt: "Describe the requested outcome and how to tell when it works."
+      to: design
+    design:
+      worker: architect
+      prompt: "Propose the smallest design that meets the brief."
+      to: implement
+    implement:
+      worker: engineer
+      prompt: "Implement the design and check the result against the brief."
+      to: review
+    review:
+      worker: reviewer
+      prompt: "Review the changes against the brief and report any remaining risks."
+      to: end

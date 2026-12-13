@@ -1,0 +1,320 @@
+openapi: 3.0.3
+info:
+  title: OFR HTTP API
+  version: 1.0.0
+security:
+- managementToken: []
+paths:
+  /v1/runs:
+    get:
+      operationId: listRuns
+      parameters:
+      - name: after
+        in: query
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        default:
+          description: Request failed
+    post:
+      operationId: submitRun
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 200
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                task:
+                  type: string
+              required:
+              - task
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        default:
+          description: Request failed
+  /v1/runs/{id}:
+    get:
+      operationId: getRun
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        default:
+          description: Request failed
+  /v1/runs/{id}/artifacts/{index}:
+    get:
+      operationId: getArtifact
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: index
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        default:
+          description: Request failed
+  /v1/runs/{id}/cancel:
+    post:
+      operationId: cancelRun
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 200
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                version:
+                  type: integer
+              required:
+              - version
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        default:
+          description: Request failed
+  /v1/runs/{id}/gates/{gate}/decisions:
+    post:
+      operationId: decideGate
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: gate
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 200
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                version:
+                  type: integer
+                digest:
+                  type: string
+                answer:
+                  type: string
+              required:
+              - version
+              - digest
+              - answer
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        default:
+          description: Request failed
+  /webhooks/{name}:
+    post:
+      operationId: deliverEvent
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: X-Delivery-ID
+        in: header
+        schema:
+          type: string
+      description: Configured webhook. Authentication and delivery header depend on
+        the factory. This example uses token mode.
+      security:
+      - webhookToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+        default:
+          description: Request failed
+components:
+  securitySchemes:
+    managementToken:
+      type: http
+      scheme: bearer
+    webhookToken:
+      type: http
+      scheme: bearer
+  schemas:
+    Receipt:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+        version:
+          type: integer
+      required:
+      - id
+      - status
+      - version
+    Summary:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+        version:
+          type: integer
+        stage:
+          type: string
+        updated:
+          type: string
+      required:
+      - id
+      - status
+      - version
+      - stage
+      - updated
+    Run:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+        version:
+          type: integer
+        stage:
+          type: string
+        updated:
+          type: string
+        artifacts:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              href:
+                type: string
+            required:
+            - name
+            - href
+        gate:
+          type: object
+          properties:
+            id:
+              type: string
+            digest:
+              type: string
+            prompt:
+              type: string
+            answers:
+              type: string
+            expires:
+              type: integer
+          required:
+          - id
+          - digest
+          - prompt
+          - answers
+          - expires
+      required:
+      - id
+      - status
+      - version
+      - stage
+      - updated
+      - artifacts
+    Page:
+      type: object
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Summary'
+        next:
+          type: string
+      required:
+      - runs
+      - next

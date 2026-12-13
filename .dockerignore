@@ -1,0 +1,10 @@
+.git
+.build
+bin
+**/.ofr
+**/.env*
+**/.terraform
+**/*.tfstate*
+**/*.tfvars
+
+dist

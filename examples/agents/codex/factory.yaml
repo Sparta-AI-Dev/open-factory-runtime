@@ -1,0 +1,5 @@
+schemaVersion: "0.1"
+name: codex
+repositories: []
+workerDefaults:
+  harness: {type: codex, model: ""}

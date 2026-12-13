@@ -1,0 +1,8 @@
+Open Factory Runtime
+Copyright 2026 Open Factory Runtime contributors
+
+spec/upstream contains the Open Factory Spec and schemas from
+https://github.com/warpdotdev/open-factory-spec at
+a2e08ab586c0c962b19a74cec89781c8bd6f88fa.
+They are distributed under the MIT license in spec/upstream/LICENSE.
+This independent implementation is unaffiliated with Warp.

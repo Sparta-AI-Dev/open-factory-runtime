@@ -1,0 +1,11 @@
+# For a local demonstration only. Paths are relative to the working directory.
+service:
+  deployment: monitoring
+  clients:
+    demo:
+      token: OFR_API_TOKEN
+      permissions: [read]
+# Service paths are distinct from the standalone database.
+storage:
+  state: {type: sqlite, path: .ofr/monitoring/runtime.db}
+  artifacts: {type: filesystem, path: .ofr/monitoring/artifacts}

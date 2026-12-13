@@ -1,0 +1,8 @@
+storage:
+  state:
+    type: postgres
+    connectionString: {env: OFR_DATABASE_URL}
+  artifacts:
+    type: gcs
+    bucket: replace-with-name
+    prefix: ofr/

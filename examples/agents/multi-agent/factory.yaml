@@ -1,0 +1,12 @@
+schemaVersion: "0.1"
+name: multi-agent
+repositories: []
+workerDefaults:
+  harness: {type: codex, model: ""}
+blueprint:
+  worker: foreman
+  start: {to: plan}
+  stages:
+    plan: {worker: architect, prompt: "Design the change", to: implement}
+    implement: {worker: engineer, prompt: "Prepare the change", to: review}
+    review: {worker: reviewer, prompt: "Review the candidate", to: end}

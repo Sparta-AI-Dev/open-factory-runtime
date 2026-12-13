@@ -1,0 +1,16 @@
+# Experimental. Supply your own infrastructure, worker endpoint and identity.
+service:
+  deployment: engineering
+  replaceable: true
+  clients:
+    application: {token: OFR_APP_TOKEN, permissions: [submit, read, cancel]}
+    reviewer: {token: OFR_REVIEW_TOKEN, permissions: [read, approve]}
+storage:
+  state:
+    type: postgres
+    connectionString: {env: OFR_DATABASE_URL}
+  artifacts: {type: s3, region: us-east-1, bucket: replace-with-name, prefix: ofr/}
+agentCore:
+  arn: replace-with-runtime-arn
+  region: us-east-1
+  qualifier: replace-with-endpoint

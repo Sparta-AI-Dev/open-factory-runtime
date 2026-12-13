@@ -1,0 +1,11 @@
+# For a local demonstration only. Paths are relative to the working directory.
+service:
+  deployment: local-demo
+  clients:
+    demo:
+      token: OFR_API_TOKEN
+      permissions: [submit, read, approve, cancel]
+# Service paths are distinct from the standalone database.
+storage:
+  state: {type: sqlite, path: .ofr/service/runtime.db}
+  artifacts: {type: filesystem, path: .ofr/service/artifacts}

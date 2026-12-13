@@ -1,0 +1,21 @@
+name: OFR
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: read
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the selected OFR release
+        env:
+          OFR_VERSION: ${{ vars.OFR_VERSION }}
+        run: |
+          : "${OFR_VERSION:?Set OFR_VERSION to a published release tag}"
+          sh scripts/install.sh --from "https://github.com/Sparta-AI-Dev/open-factory-runtime/releases/download/$OFR_VERSION"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: ofr dispatch -f examples/ci --ephemeral --event "$GITHUB_EVENT_PATH" --provider github --type issue_opened

@@ -1,0 +1,5 @@
+schemaVersion: "0.1"
+name: gemini
+repositories: []
+workerDefaults:
+  harness: {type: gemini, model: ""}

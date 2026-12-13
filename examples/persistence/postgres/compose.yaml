@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    ports: ["127.0.0.1:55432:5432"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ofr
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ofr"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    volumes: ["pg:/var/lib/postgresql/data"]
+volumes:
+  pg: {}

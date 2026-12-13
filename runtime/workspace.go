@@ -1,0 +1,152 @@
+package runtime
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"github.com/Sparta-AI-Dev/open-factory-runtime/storage"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+type workspace struct{ dir, meta string }
+
+func (w workspace) git(ctx context.Context, args ...string) ([]byte, error) {
+	return w.input(ctx, nil, args...)
+}
+func (w workspace) input(ctx context.Context, data []byte, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"--git-dir=" + w.meta, "--work-tree=" + w.dir, "-c", "core.hooksPath=/dev/null"}, args...)...)
+	cmd.Stdin = bytes.NewReader(data)
+	cmd.Dir = w.dir
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+	out, e := cmd.Output()
+	if e != nil {
+		return nil, fmt.Errorf("git %s: %w", args[0], e)
+	}
+	return out, nil
+}
+func checkout(ctx context.Context, base, repo, revision string) (workspace, error) {
+	w := workspace{filepath.Join(base, "work"), filepath.Join(base, "git")}
+	if e := os.Mkdir(w.dir, 0700); e != nil {
+		return w, e
+	}
+	if _, e := w.git(ctx, "init", "--quiet"); e != nil {
+		return w, e
+	}
+	if repo != "" {
+		p, e := filepath.Abs(repo)
+		if e != nil {
+			return w, e
+		}
+		if _, e = w.git(ctx, "fetch", "--quiet", "--no-tags", "--depth=1", p, revision); e != nil {
+			return w, e
+		}
+		if _, e = w.git(ctx, "checkout", "--quiet", "--detach", "FETCH_HEAD"); e != nil {
+			return w, e
+		}
+	}
+	return w, nil
+}
+func (w workspace) patch(ctx context.Context) ([]byte, error) {
+	if _, e := w.git(ctx, "add", "-A"); e != nil {
+		return nil, e
+	}
+	return w.git(ctx, "diff", "--cached", "--binary", "--no-ext-diff")
+}
+func revision(repo string) (string, error) {
+	if repo == "" {
+		return "", nil
+	}
+	b, e := exec.Command("git", "-C", repo, "rev-parse", "--verify", "HEAD^{commit}").Output()
+	return strings.TrimSpace(string(b)), e
+}
+
+func (rt *Runtime) prepareSource(ctx context.Context, create bool) error {
+	rev := rt.Plan.Revision
+	if rev == "" {
+		return nil
+	}
+	if len(rev) != 40 && len(rev) != 64 || strings.Trim(rev, "0123456789abcdef") != "" {
+		return errors.New("pin a full lowercase Git commit ID")
+	}
+	db := rt.Store.DB
+	e := db.QueryRow("SELECT ref FROM ofr_sources WHERE revision=$1", rev).Scan(&rt.source)
+	if create && errors.Is(e, sql.ErrNoRows) {
+		if rt.Config.Repository == "" {
+			return errors.New("source provisioning needs a checkout")
+		}
+		base, err := os.MkdirTemp("", "ofr-source-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(base)
+		w, err := checkout(ctx, base, rt.Config.Repository, rev)
+		if err != nil {
+			return err
+		}
+		pack, err := w.input(ctx, []byte(rev+"\n"), "pack-objects", "--stdout", "--revs")
+		if err != nil {
+			return err
+		}
+		rt.source, err = rt.Store.Put(ctx, "source", "snapshot.pack", pack)
+		if err != nil {
+			return err
+		}
+		if _, err = rt.Store.Read(ctx, "source", rt.source); err != nil {
+			return err
+		}
+		_, e = db.Exec("INSERT INTO ofr_sources VALUES($1,$2)", rev, rt.source)
+	}
+	if e != nil {
+		return fmt.Errorf("source requires provisioning: %w", e)
+	}
+	_, e = rt.Store.Read(ctx, "source", rt.source)
+	return e
+}
+func restorePack(ctx context.Context, w workspace, rev string, pack []byte) error {
+	if len(pack) == 0 {
+		return nil
+	}
+	if _, e := w.input(ctx, pack, "index-pack", "--stdin"); e != nil {
+		return e
+	}
+	_, e := w.git(ctx, "checkout", "--quiet", "--detach", rev)
+	return e
+}
+func apply(ctx context.Context, w workspace, patch []byte) error {
+	if len(patch) == 0 {
+		return nil
+	}
+	_, e := w.input(ctx, patch, "apply", "--index", "-")
+	return e
+}
+func (rt *Runtime) restore(ctx context.Context, r *storage.Run, base string) (workspace, error) {
+	repo := rt.Config.Repository
+	if r.SourceRef != "" {
+		repo = ""
+	}
+	w, e := checkout(ctx, base, repo, r.Revision)
+	if e != nil {
+		return w, e
+	}
+	if r.SourceRef != "" {
+		pack, err := rt.Store.Read(ctx, "source", r.SourceRef)
+		if err != nil {
+			return w, err
+		}
+		if e = restorePack(ctx, w, r.Revision, pack); e != nil {
+			return w, e
+		}
+	}
+	if r.PatchRef != "" {
+		r.Patch, e = rt.Store.Read(ctx, r.ID, r.PatchRef)
+		if e != nil {
+			return w, e
+		}
+	}
+	return w, apply(ctx, w, r.Patch)
+}

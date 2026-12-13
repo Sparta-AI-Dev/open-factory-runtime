@@ -1,0 +1,20 @@
+name: Submit an issue to OFR
+on:
+  issues:
+    types: [opened]
+permissions: {}
+jobs:
+  submit:
+    # Use a trusted runner with access to the private OFR endpoint.
+    runs-on: self-hosted
+    steps:
+      - name: Deliver issue metadata
+        env:
+          OFR_URL: ${{ vars.OFR_URL }}
+          OFR_WEBHOOK_TOKEN: ${{ secrets.OFR_WEBHOOK_TOKEN }}
+        run: |
+          jq -c '{task: ("Triage issue #" + (.issue.number | tostring))}' "$GITHUB_EVENT_PATH" |
+            curl -fsS "$OFR_URL/webhooks/task" \
+              -H "Authorization: Bearer $OFR_WEBHOOK_TOKEN" \
+              -H "X-Delivery-ID: $GITHUB_REPOSITORY-$GITHUB_RUN_ID" \
+              -H 'Content-Type: application/json' --data-binary @-

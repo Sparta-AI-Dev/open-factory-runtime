@@ -1,0 +1,9 @@
+storage:
+  state:
+    type: postgres
+    connectionString: {env: OFR_DATABASE_URL}
+  artifacts:
+    type: azure-blob
+    account: replace-with-name
+    container: artifacts
+    prefix: ofr/

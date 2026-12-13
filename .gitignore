@@ -1,0 +1,11 @@
+.build/
+.ofr/
+.env
+/bin/
+*.tfstate*
+.terraform/
+*.tfvars
+*.tfplan
+coverage.out
+
+/dist/

@@ -1,0 +1,18 @@
+schemaVersion: "0.1"
+name: human-approval
+repositories: []
+workerDefaults:
+  harness: {type: mock, model: ""}
+blueprint:
+  worker: foreman
+  start: {to: design}
+  stages:
+    design:
+      worker: foreman
+      prompt: "Propose a change."
+      gates:
+        scope: {prompt: "Confirm the design", outputs: "approve|revise"}
+      to:
+        - {when: "scope: approve", stage: delivery}
+        - {when: "scope: revise", stage: design}
+    delivery: {worker: engineer, prompt: "Prepare the approved change.", to: end}
