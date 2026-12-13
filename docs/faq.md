@@ -14,13 +14,15 @@ Check `Source` in `ofr plan` for `explicit`, `factory`, `forge`, `snapshot` or `
 
 Set `codeForge` on the repository or supply a single entry in `codeForges`. For example, `{codeForge: github, owner: team, name: app}` matches both `https://github.com/team/app.git` and `git@github.com:team/app.git`. OFR checks one local `origin` fetch URL using HTTPS or SSH. It recognizes GitHub, GitLab, Bitbucket and Azure DevOps public hosts. Use the full namespace for GitLab subgroups and `organization/project` as the Azure DevOps owner. Missing or ambiguous origins and unknown hosts block planning. This offline check cannot prove that a commit came from the forge.
 
-When a forge is configured in operator YAML (for example `forges.github` with `allow: [team/*]` and `token: GITHUB_TOKEN`), the OFR controller fetches the declared repository at submission time, resolves an immutable commit SHA, and stores a verified source snapshot with the run. Workers never receive forge credentials. With `forges.github.publish.enabled: true`, an authorized caller can publish a completed run's verified patch as a pull request (`ofr runs ID --publish` or `POST /v1/runs/{id}/publish`) without giving workers push access.
+For standalone runs, a matching factory checkout takes precedence over a configured forge. Services prefer the configured forge when there is no explicit checkout or pin.
+
+When the plan selects a forge configured in operator YAML (for example `forges.github` with `allow: [team/*]` and `token: GITHUB_TOKEN`), the OFR controller fetches the declared repository at submission time, resolves an immutable commit SHA, and stores a verified source snapshot with the run. Workers never receive forge credentials. With `forges.github.publish.enabled: true`, an authorized caller can publish a completed run's verified patch as a pull request (`ofr runs ID --publish` or `POST /v1/runs/{id}/publish`) without giving workers push access.
 
 ## What can I configure once, and what changes between runs?
 
 For standalone work, save trusted settings in `~/.ofr/config.yaml` or select a file with `--config`. A new invocation reads the factory and resolves the configured checkout’s current commit. Use `--repo .` when the project changes with your working directory.
 
-For a service, configure storage, clients, secret references and worker infrastructure in the deployment file. The application can then submit many tasks without sending any of those settings. The current controller serves one loaded factory and one source revision at a time.
+For a service, configure storage, clients, secret references and worker infrastructure in the deployment file. The application can then submit many tasks without sending any of those settings. The controller serves one loaded factory. Forge submissions resolve a revision per run. Provisioned snapshots use a fixed revision.
 
 With a checkout configured, `ofr storage init --config service.yaml` saves a source snapshot. A single-host service can derive the revision from local `HEAD`. A replaceable service using a checkout requires an explicit `service.revision`. Once provisioned, a service can use the pinned revision without the original checkout.
 

@@ -43,4 +43,6 @@ forges:
 secrets: [TEAM_CODEX_KEY]
 ```
 
+With `requireApproval: true`, the latest human gate answer must be `approve`. This can be a plan approval before the final patch exists.
+
 Named secrets and forge scopes require an operator allowlist. Forge tokens remain strictly in the controller and are never passed to workers. Agent credential variables are scoped to the selected adapter. Select a worker image with `--image IMAGE` or `image: IMAGE` in the operator file. Docker execution expects the credential variable and agent executable in the configured environment and image respectively. For webhooks set the declared secretName in the listener environment. Do not place values in YAML.

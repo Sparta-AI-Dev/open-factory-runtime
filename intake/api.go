@@ -156,25 +156,27 @@ func (a api) write(w http.ResponseWriter, req *http.Request, actor, op string) {
 		return
 	}
 	var submit struct{ Task, Ref string }
-	var version struct{ Version *int }
+	type versioned struct{ Version *int }
+	var cancel versioned
 	var decision struct {
+		versioned
 		Answer, Digest string
-		Version        *int
 	}
 	var publication struct {
+		versioned
 		runtime.PublishOptions
-		Version *int
 	}
 	var input any
+	var change *versioned
 	switch op {
 	case "submit":
 		input = &submit
-	case "publish":
-		input = &publication
-	case "approve":
-		input = &decision
 	case "cancel":
-		input = &version
+		input, change = &cancel, &cancel
+	case "approve":
+		input, change = &decision, &decision.versioned
+	case "publish":
+		input, change = &publication, &publication.versioned
 	}
 	d := json.NewDecoder(strings.NewReader(string(raw)))
 	d.DisallowUnknownFields()
@@ -213,18 +215,12 @@ func (a api) write(w http.ResponseWriter, req *http.Request, actor, op string) {
 			problem(w, err)
 			return
 		}
-		if op == "approve" {
-			version.Version = decision.Version
-		}
-		if op == "publish" {
-			version.Version = publication.Version
-		}
-		if version.Version == nil {
+		if change.Version == nil {
 			send(w, 400, fields{"error": "expected version"})
 			return
 		}
 		switch {
-		case r.Version != *version.Version:
+		case r.Version != *change.Version:
 			err = storage.Conflict
 		case op == "cancel":
 			err = a.rt.Cancel(r, write)

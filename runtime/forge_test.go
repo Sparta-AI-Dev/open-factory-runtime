@@ -213,6 +213,20 @@ func TestForgeFetchAndPublishLifecycle(t *testing.T) {
 		t.Fatalf("run 2 did not get commit B: rev=%s content=%q err=%v", r2.Revision, agent.seenContent, err)
 	}
 
+	// A rejection can complete a run with a patch, but cannot authorize publication.
+	agent.edit = "rejected edit"
+	rejected, err := rt.Run(t.Context(), runtime.Request{Prompt: "Reject this change"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejected, err = rt.Resume(t.Context(), rejected.ID, "reject")
+	if err != nil || rejected.Status != "completed" || rejected.PatchRef == "" {
+		t.Fatalf("expected completed rejected patch: %v", err)
+	}
+	if _, err := rt.Publish(t.Context(), rejected.ID, runtime.PublishOptions{}, nil); !errors.Is(err, runtime.ErrPublishUnavailable) || prCount != 0 {
+		t.Fatalf("rejection allowed publication: %v", err)
+	}
+
 	// Resume Run 1: must still restore Commit A (version-A) and apply edit on Commit A.
 	agent.edit = "version-A-edited"
 	r1, err = rt.Resume(t.Context(), r1.ID, "approve")

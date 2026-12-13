@@ -74,7 +74,8 @@ func TestCommandSurface(t *testing.T) {
 		t.Fatal(names)
 	}
 	for _, args := range [][]string{
-		{"start", "--trusted"}, {"resume", "ID", "--ephemeral"}, {"runs", "--logs"},
+		{"start", "--trusted"}, {"resume", "ID", "--ephemeral"}, {"runs", "--logs"}, {"runs", "--publish"},
+		{"runs", "ID", "--logs", "--publish"},
 		{"runs", "ID", "--logs", "--artifacts"}, {"storage", "init", "--apply"},
 		{"storage", "status", "--reason", "x"}, {"storage", "abandon", "ID"}, {"storage", "migrate"},
 	} {

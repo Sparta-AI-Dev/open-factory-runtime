@@ -77,6 +77,8 @@ func TestServiceLifecycle(t *testing.T) {
 	call(app, "", "", "", 403)
 	body := `{"task":"plan"}`
 	call(app, "", "", body, 400)
+	call(app, "", "bad-ref", `{"task":"plan","ref":"main"}`, 400)
+	call(app, "", "bad-field", `{"task":"plan","title":""}`, 400)
 	receipt := call(app, "", "one", body, 202)
 	if call(app, "", "one", body, 202) != receipt {
 		t.Fatal("receipt changed")
