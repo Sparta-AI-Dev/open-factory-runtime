@@ -6,11 +6,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/Sparta-AI-Dev/open-factory-runtime/plugins/forges"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/storage"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
 type workspace struct{ dir, meta string }
@@ -57,48 +57,59 @@ func (w workspace) patch(ctx context.Context) ([]byte, error) {
 	}
 	return w.git(ctx, "diff", "--cached", "--binary", "--no-ext-diff")
 }
+func (rt *Runtime) saveSource(ctx context.Context, rev string, pack []byte) (string, error) {
+	if !forges.ValidCommit(rev) || len(pack) == 0 {
+		return "", errors.New("invalid source revision or empty snapshot")
+	}
+	ref, err := rt.Store.Put(ctx, "source", "snapshot.pack", pack)
+	if err != nil {
+		return "", err
+	}
+	if _, err = rt.Store.Read(ctx, "source", ref); err != nil {
+		return "", err
+	}
+	return ref, rt.Store.SaveSource(rev, ref)
+}
+
 func (rt *Runtime) prepareSource(ctx context.Context, create bool) error {
 	rev := rt.Plan.Revision
 	if rev == "" {
 		return nil
 	}
-	if len(rev) != 40 && len(rev) != 64 || strings.Trim(rev, "0123456789abcdef") != "" {
+	if !forges.ValidCommit(rev) {
 		return errors.New("pin a full lowercase Git commit ID")
 	}
-	db := rt.Store.DB
-	e := db.QueryRow("SELECT ref FROM ofr_sources WHERE revision=$1", rev).Scan(&rt.source)
-	if create && errors.Is(e, sql.ErrNoRows) {
+	err := rt.Store.DB.QueryRow("SELECT ref FROM ofr_sources WHERE revision=$1", rev).Scan(&rt.source)
+	if create && errors.Is(err, sql.ErrNoRows) {
 		if rt.Plan.Checkout == "" {
 			return errors.New("source provisioning needs a checkout")
 		}
-		base, err := os.MkdirTemp("", "ofr-source-")
+		pack, err := checkoutPack(ctx, rt.Plan.Checkout, rev)
 		if err != nil {
 			return err
 		}
-		defer os.RemoveAll(base)
-		w, err := checkout(ctx, base, rt.Plan.Checkout, rev)
-		if err != nil {
-			return err
-		}
-		pack, err := w.input(ctx, []byte(rev+"\n"), "pack-objects", "--stdout", "--revs")
-		if err != nil {
-			return err
-		}
-		rt.source, err = rt.Store.Put(ctx, "source", "snapshot.pack", pack)
-		if err != nil {
-			return err
-		}
-		if _, err = rt.Store.Read(ctx, "source", rt.source); err != nil {
-			return err
-		}
-		_, e = db.Exec("INSERT INTO ofr_sources VALUES($1,$2)", rev, rt.source)
+		rt.source, err = rt.saveSource(ctx, rev, pack)
+		return err
 	}
-	if e != nil {
-		return fmt.Errorf("source requires provisioning: %w", e)
+	if err != nil {
+		return fmt.Errorf("source requires provisioning: %w", err)
 	}
-	_, e = rt.Store.Read(ctx, "source", rt.source)
-	return e
+	_, err = rt.Store.Read(ctx, "source", rt.source)
+	return err
 }
+func checkoutPack(ctx context.Context, dir, rev string) ([]byte, error) {
+	base, err := os.MkdirTemp("", "ofr-source-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(base)
+	w, err := checkout(ctx, base, dir, rev)
+	if err != nil {
+		return nil, err
+	}
+	return w.input(ctx, []byte(rev+"\n"), "pack-objects", "--stdout", "--revs")
+}
+
 func restorePack(ctx context.Context, w workspace, rev string, pack []byte) error {
 	if len(pack) == 0 {
 		return nil

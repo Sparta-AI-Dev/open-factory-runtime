@@ -43,7 +43,7 @@ func (rt *Runtime) ServiceCheck() error {
 		}
 		tokens[v] = true
 		for _, role := range client.Permissions {
-			if !slices.Contains([]string{"read", "submit", "cancel", "approve"}, role) {
+			if !slices.Contains([]string{"read", "submit", "cancel", "approve", "publish"}, role) {
 				return fmt.Errorf("unknown permission %q", role)
 			}
 		}

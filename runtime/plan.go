@@ -28,12 +28,27 @@ type Service struct {
 	Clients              map[string]Principal
 	GateHours            int `yaml:"gateHours"`
 }
+type PublishPolicy struct {
+	Enabled         bool   `yaml:"enabled"`
+	Draft           *bool  `yaml:"draft"`
+	BranchPrefix    string `yaml:"branchPrefix"`
+	RequireApproval bool   `yaml:"requireApproval"`
+}
+type ForgeConfig struct {
+	Token         string        `yaml:"token"`
+	Allow         []string      `yaml:"allow"`
+	BaseURL       string        `yaml:"baseUrl"`
+	GitURL        string        `yaml:"gitUrl"`
+	DefaultBranch string        `yaml:"defaultBranch"`
+	Publish       PublishPolicy `yaml:"publish"`
+}
 type Config struct {
 	Service                            Service
 	AgentCore                          struct{ ARN, Region, Qualifier string } `yaml:"agentCore"`
 	Agent, Override, Repository, Image string
 	Trusted                            bool
 	Agents                             map[string]struct{ Command, Credential string }
+	Forges                             map[string]ForgeConfig `yaml:"forges"`
 	Storage                            struct{ State, Artifacts storage.Config }
 	Secrets                            []string
 }
@@ -46,6 +61,7 @@ type Runtime struct {
 	Store      *storage.Store
 	Plan       Plan
 	Agents     map[string]plugin.Agent
+	Forges     map[string]plugin.Forge
 	Artifacts  plugin.ArtifactStore
 	Secrets    plugin.Secrets
 }
@@ -54,10 +70,12 @@ type Environment struct{}
 func (Environment) Lookup(name string) (string, bool) { return os.LookupEnv(name) }
 
 type Plan struct {
+	repo                      plugin.RepoSpec
 	Factory, Digest, Revision string
 	Source                    string
 	Checkout                  string `json:",omitempty"`
 	Repository                string `json:",omitempty"`
+	Publish                   bool   `json:",omitempty"`
 	Image                     string `json:",omitempty"`
 	Workers                   map[string]string
 	Warnings                  []string `json:",omitempty"`
@@ -90,7 +108,7 @@ func New(dir string, cfg Config) (*Runtime, error) {
 	if cfg.Storage.State.Type == "memory" && cfg.Storage.Artifacts.Type == "" {
 		cfg.Storage.Artifacts.Type = "memory"
 	}
-	rt := &Runtime{factoryDir: dir, Factory: fac, Config: cfg, Agents: map[string]plugin.Agent{}, Secrets: Environment{}}
+	rt := &Runtime{factoryDir: dir, Factory: fac, Config: cfg, Agents: map[string]plugin.Agent{}, Forges: map[string]plugin.Forge{}, Secrets: Environment{}}
 	rt.Check()
 	return rt, nil
 }
@@ -188,6 +206,9 @@ func (rt *Runtime) Check() Plan {
 	}
 	if (rt.Config.Storage.State.Type == "memory" || art.Type == "memory") && hasGates(fac) {
 		block("human gates require durable storage")
+	}
+	if p.Source == "forge" && art.Type == "memory" {
+		block("forge source requires persistent artifact storage")
 	}
 	// Paths and storage credentials may differ across otherwise identical job hosts.
 	execution := rt.Config

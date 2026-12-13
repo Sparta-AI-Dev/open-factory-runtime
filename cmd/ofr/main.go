@@ -11,6 +11,7 @@ import (
 
 	"github.com/Sparta-AI-Dev/open-factory-runtime/factory"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/plugins/agents"
+	"github.com/Sparta-AI-Dev/open-factory-runtime/plugins/forges"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/runtime"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/storage"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/templates"
@@ -219,7 +220,7 @@ func (o *cliOptions) capabilities(onlyAgents bool) error {
 	if onlyAgents {
 		return o.printValue(tools)
 	}
-	return o.printValue(map[string]any{"agents": tools, "runners": []string{"local", "docker", "agentcore"}, "sources": []string{"webhook", "schedule", "dispatch"}, "state": []string{"memory", "sqlite", "postgres"}, "artifacts": []string{"memory", "filesystem", "s3", "azure-blob", "gcs"}})
+	return o.printValue(map[string]any{"agents": tools, "forges": forges.Supported, "runners": []string{"local", "docker", "agentcore"}, "sources": []string{"webhook", "schedule", "dispatch"}, "state": []string{"memory", "sqlite", "postgres"}, "artifacts": []string{"memory", "filesystem", "s3", "azure-blob", "gcs"}})
 }
 
 func (o *cliOptions) planCommand() *cobra.Command {

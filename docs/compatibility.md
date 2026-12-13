@@ -10,7 +10,7 @@ This table describes the experimental profile. The [pinned specification](../spe
 |---|---|---|
 | §§1–3 Files and identity | Offline schema, path, YAML and resource reference checks. | Unknown `x-` fields affect the digest and grant no capabilities. |
 | §4 Inheritance and skills | Resolves worker defaults and overrides. Discovers nested `SKILL.md` files and rejects duplicate skill names within one scope. | A worker skill overrides a shared skill with the same containing directory name. Selected skill text goes into the prompt. Harness-native, on-demand loading is pending. |
-| §5.1 Factory | Checks repository references and forge ambiguity. | One checkout, explicit or discovered from the factory directory, with origin verification for declared repositories. No deferred fetching, selective multi-repository checkout or forge publication. |
+| §5.1 Factory | Checks repository references and forge ambiguity. | One repository via explicit checkout, factory checkout, pinned snapshot or authorized controller-side GitHub fetch (immutable commit snapshot per run). Optional opt-in controller-side PR publication (draft by default, no credentials in workers). No deferred fetching or multi-repository workspaces. |
 | §5.2 Workers | Checks the foreman, runner references and `spawnableBy` names. A blueprint forbids `spawnableBy`. | Named workers and inherited harnesses. No dynamic sibling spawning. Reasoning levels and MCP bindings are unsupported. |
 | §5.3 Blueprints | Checks scope, worker references, reachability and gate order. Stage [inputs and outputs](../spec/upstream/schemas/factory.schema.json#L371) must be prose strings. | Nested stages, ordered gates, exact answer routing and bounded loops. Other conditions require a worker to return a declared choice. Workers receive reconstructed transcript context. Shared inline sessions and separate child runs with scoped context are pending. |
 | §5.4 Automations | Checks targets, triggers and cron expressions. | Top-level exact JSON filters combined with AND. Five-field UTC cron and standard descriptors. No missed-tick backfill. |
@@ -31,7 +31,16 @@ agents:
   codex:
     command: /opt/tools/codex
     credential: CODEX_API_KEY
+forges:
+  github:
+    token: GITHUB_TOKEN
+    allow: [my-org/*]
+    publish:
+      enabled: true
+      draft: true
+      branchPrefix: ofr/
+      requireApproval: true
 secrets: [TEAM_CODEX_KEY]
 ```
 
-Named secrets require an operator allowlist. Agent credential variables are scoped to the selected adapter. Select a worker image with `--image IMAGE` or `image: IMAGE` in the operator file. Docker execution expects the credential variable and agent executable in the configured environment and image respectively. For webhooks set the declared secretName in the listener environment. Do not place values in YAML.
+Named secrets and forge scopes require an operator allowlist. Forge tokens remain strictly in the controller and are never passed to workers. Agent credential variables are scoped to the selected adapter. Select a worker image with `--image IMAGE` or `image: IMAGE` in the operator file. Docker execution expects the credential variable and agent executable in the configured environment and image respectively. For webhooks set the declared secretName in the listener environment. Do not place values in YAML.

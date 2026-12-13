@@ -25,21 +25,29 @@ func (o *cliOptions) cancelCommand() *cobra.Command {
 }
 
 func (o *cliOptions) runsCommand() *cobra.Command {
-	var logs, artifacts bool
+	var logs, artifacts, publish bool
 	c := &cobra.Command{GroupID: "history", Use: "runs [ID]", Short: "List standalone runs or show one run", Args: cobra.MaximumNArgs(1)}
 	c.Flags().BoolVar(&logs, "logs", false, "show the transcript for ID")
 	c.Flags().BoolVar(&artifacts, "artifacts", false, "list saved files for ID")
-	c.MarkFlagsMutuallyExclusive("logs", "artifacts")
+	c.Flags().BoolVar(&publish, "publish", false, "publish a completed run's verified patch as a pull request")
+	c.MarkFlagsMutuallyExclusive("logs", "artifacts", "publish")
 
 	c.PreRunE = func(c *cobra.Command, args []string) error {
-		if (len(args) == 0 || args[0] == "") && (logs || artifacts) {
-			return fmt.Errorf("an ID is required for logs or artifacts")
+		if (len(args) == 0 || args[0] == "") && (logs || artifacts || publish) {
+			return fmt.Errorf("an ID is required for logs, artifacts or publish")
 		}
 		return nil
 	}
 	return o.bind(c, func(ctx context.Context, rt *runtime.Runtime, args []string) error {
 		if rt.Config.Service.Deployment != "" {
 			return fmt.Errorf("service-managed state: use the authenticated /v1/runs API")
+		}
+		if publish {
+			pub, err := rt.Publish(ctx, args[0], runtime.PublishOptions{}, nil)
+			if err != nil {
+				return err
+			}
+			return o.printValue(pub)
 		}
 		if e := rt.Admin(false, true); e != nil {
 			return e
@@ -84,7 +92,17 @@ func (o *cliOptions) runsCommand() *cobra.Command {
 			}
 			return o.printValue(*r)
 		default:
-			return o.printValue(map[string]any{"id": r.ID, "status": r.Status, "stage": r.Stage, "gate": r.Gate, "question": r.GatePrompt, "version": r.Version, "error": r.Error})
+			out := map[string]any{"id": r.ID, "status": r.Status, "stage": r.Stage, "gate": r.Gate, "question": r.GatePrompt, "version": r.Version, "error": r.Error}
+			if r.Repository != "" {
+				out["repository"] = r.Repository
+			}
+			if r.Revision != "" {
+				out["revision"] = r.Revision
+			}
+			if r.Publication != nil {
+				out["publication"] = r.Publication
+			}
+			return o.printValue(out)
 		}
 	}, configOnly)
 }

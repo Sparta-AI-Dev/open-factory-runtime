@@ -26,17 +26,18 @@ func (o *cliOptions) result(r *storage.Run, err error) error {
 }
 
 func (o *cliOptions) runCommand() *cobra.Command {
-	var worker string
+	var worker, ref string
 	c := &cobra.Command{GroupID: "work", Use: "run [prompt]", Short: "Give the team one task and exit", Args: cobra.MaximumNArgs(1)}
 	c.Example = "  ofr run \"Review the README\"\n  ofr run --agent codex --image my-codex:local --repo . \"Review the README\""
 	c.Flags().StringVar(&worker, "worker", "", "worker to run")
+	c.Flags().StringVar(&ref, "ref", "", "forge branch, tag or commit to fetch")
 
 	return o.bind(c, func(ctx context.Context, rt *runtime.Runtime, args []string) error {
 		var prompt string
 		if len(args) > 0 {
 			prompt = args[0]
 		}
-		return o.result(rt.Run(ctx, runtime.Request{Prompt: prompt, Worker: worker}))
+		return o.result(rt.Run(ctx, runtime.Request{Prompt: prompt, Worker: worker, Ref: ref}))
 	}, newRun)
 }
 
@@ -97,7 +98,7 @@ func (o *cliOptions) dispatchCommand() *cobra.Command {
 		if e = json.Unmarshal(b, &payload); e != nil {
 			return e
 		}
-		runs, err := intake.Dispatch(rt, plugin.Event{Provider: provider, Event: kind, Delivery: delivery, Payload: payload})
+		runs, err := intake.DispatchContext(ctx, rt, plugin.Event{Provider: provider, Event: kind, Delivery: delivery, Payload: payload})
 		if err != nil {
 			return err
 		}

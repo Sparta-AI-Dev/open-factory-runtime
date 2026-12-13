@@ -33,7 +33,7 @@ func Match(t f.Map, event plugin.Event) bool {
 	}
 	return true
 }
-func submit(rt *runtime.Runtime, event plugin.Event, name string) (*storage.Run, error) {
+func submit(ctx context.Context, rt *runtime.Runtime, event plugin.Event, name string) (*storage.Run, error) {
 	b, e := json.Marshal(event.Payload)
 	if e != nil {
 		return nil, e
@@ -42,9 +42,12 @@ func submit(rt *runtime.Runtime, event plugin.Event, name string) (*storage.Run,
 	if event.Delivery != "" {
 		key = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%q/%q/%q/%q", event.Provider, event.Event, name, event.Delivery))))
 	}
-	return rt.Submit(runtime.Request{Automation: name, Prompt: string(b), Delivery: key})
+	return rt.SubmitContext(ctx, runtime.Request{Automation: name, Prompt: string(b), Delivery: key})
 }
 func Dispatch(rt *runtime.Runtime, event plugin.Event) ([]*storage.Run, error) {
+	return DispatchContext(context.Background(), rt, event)
+}
+func DispatchContext(ctx context.Context, rt *runtime.Runtime, event plugin.Event) ([]*storage.Run, error) {
 	result := []*storage.Run{}
 	for _, n := range f.Keys(rt.Factory.Automations) {
 		a := rt.Factory.Automations[n].Data
@@ -53,7 +56,7 @@ func Dispatch(rt *runtime.Runtime, event plugin.Event) ([]*storage.Run, error) {
 		}
 		for _, v := range f.List(a["triggers"]) {
 			if Match(f.Obj(v), event) {
-				r, e := submit(rt, event, n)
+				r, e := submit(ctx, rt, event, n)
 				if e != nil {
 					return result, e
 				}
@@ -118,7 +121,7 @@ func Handler(rt *runtime.Runtime) http.Handler {
 				return
 			}
 		}
-		runs, e := Dispatch(rt, plugin.Event{Provider: "webhook", Event: name, Payload: payload, Delivery: id})
+		runs, e := DispatchContext(r.Context(), rt, plugin.Event{Provider: "webhook", Event: name, Payload: payload, Delivery: id})
 		if e != nil {
 			w.WriteHeader(503)
 			return
@@ -163,7 +166,7 @@ func Start(ctx context.Context, rt *runtime.Runtime, addr string) error {
 			_, e := sched.AddFunc(f.Str(s["cron"]), func() {
 				event := plugin.Event{Provider: "schedule", Event: "cron_fired", Delivery: fmt.Sprintf("%d-%d", i, time.Now().Unix()), Payload: f.Map{"name": s["name"]}}
 				if Match(t, event) {
-					if _, err := submit(rt, event, name); err != nil {
+					if _, err := submit(ctx, rt, event, name); err != nil {
 						log.Print(err)
 					}
 				}

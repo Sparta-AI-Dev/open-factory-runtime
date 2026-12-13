@@ -15,22 +15,40 @@ import (
 )
 
 type Request struct {
-	Prompt, Worker, Automation, Delivery, PlanDigest string
-	Write                                            *storage.Write
+	Prompt, Worker, Automation, Delivery, PlanDigest, Ref string
+	Write                                                 *storage.Write
 }
 
 func (rt *Runtime) Submit(req Request) (*storage.Run, error) {
+	return rt.SubmitContext(context.Background(), req)
+}
+
+var ErrInvalidRef = errors.New("ref requires a forge source, check ofr plan")
+
+func (rt *Runtime) SubmitContext(ctx context.Context, req Request) (*storage.Run, error) {
 	if req.PlanDigest != "" && req.PlanDigest != rt.Plan.Digest {
 		return nil, fmt.Errorf("OFR201: plan digest mismatch")
 	}
 	if e := rt.Ready(); e != nil {
 		return nil, e
 	}
+	if req.Ref != "" && rt.Plan.Source != "forge" {
+		return nil, ErrInvalidRef
+	}
 	if e := rt.Open(false); e != nil {
 		return nil, e
 	}
 	fac := rt.Factory
-	r := &storage.Run{SourceRef: rt.source, Write: req.Write, Prompt: req.Prompt, Worker: req.Worker, Automation: req.Automation, Digest: rt.Plan.Digest, Revision: rt.Plan.Revision}
+	r := &storage.Run{
+		SourceRef:  rt.source,
+		Write:      req.Write,
+		Prompt:     req.Prompt,
+		Worker:     req.Worker,
+		Automation: req.Automation,
+		Digest:     rt.Plan.Digest,
+		Revision:   rt.Plan.Revision,
+		Repository: rt.Plan.Repository,
+	}
 	if req.Automation != "" {
 		a, ok := fac.Automations[req.Automation]
 		if !ok || a.Data["enabled"] == false {
@@ -49,6 +67,13 @@ func (rt *Runtime) Submit(req Request) (*storage.Run, error) {
 	if r.Stage == "" && r.Worker == fac.Foreman && fac.Root["blueprint"] != nil {
 		r.Stage = "start"
 	}
+	if rt.Plan.Source == "forge" {
+		if err := rt.fetchSource(ctx, r, req.Ref); err != nil {
+			return nil, err
+		}
+	} else if rt.Plan.Checkout != "" {
+		r.BaseRef = localBranch(rt.Plan.Checkout)
+	}
 	r.SourceDigest = fac.Digest
 	r.Workers = rt.Plan.Workers
 	snapshot, e := json.Marshal(fac)
@@ -63,7 +88,7 @@ func (rt *Runtime) Submit(req Request) (*storage.Run, error) {
 	return r, e
 }
 func (rt *Runtime) Run(ctx context.Context, req Request) (*storage.Run, error) {
-	r, e := rt.Submit(req)
+	r, e := rt.SubmitContext(ctx, req)
 	if e != nil || r == nil {
 		return r, e
 	}
@@ -93,6 +118,7 @@ func (rt *Runtime) Decide(ctx context.Context, r *storage.Run, answer string, w 
 		w = &storage.Write{Actor: "standalone"}
 	}
 	w.Decision = answer
+	r.Approved = strings.EqualFold(strings.TrimSpace(answer), "approve")
 	r.Write = w
 	r.History = append(r.History, "human "+r.Gate+": "+answer)
 	if r.GateAnswers == nil {

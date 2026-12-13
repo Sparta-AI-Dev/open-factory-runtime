@@ -29,6 +29,8 @@ func problem(w http.ResponseWriter, e error) {
 	switch {
 	case errors.Is(e, runtime.ErrInvalidAnswer):
 		send(w, 400, fields{"error": "invalid gate answer"})
+	case errors.Is(e, runtime.ErrPublishUnavailable), errors.Is(e, runtime.ErrInvalidRef):
+		send(w, 400, fields{"error": e.Error()})
 	case errors.Is(e, sql.ErrNoRows):
 		send(w, 404, fields{"error": "not found"})
 	case errors.Is(e, storage.Conflict):
@@ -47,6 +49,7 @@ func (a api) routes(mux *http.ServeMux) {
 	for pattern, perm := range map[string]string{
 		"GET /v1/runs": "read", "GET /v1/runs/{id}": "read", "GET /v1/runs/{id}/artifacts/{artifact}": "read",
 		"POST /v1/runs": "submit", "POST /v1/runs/{id}/cancel": "cancel", "POST /v1/runs/{id}/gates/{gate}/decisions": "approve",
+		"POST /v1/runs/{id}/publish": "publish",
 	} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -122,8 +125,17 @@ func (a api) read(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	info := summary(r)
+	if r.Repository != "" {
+		info["repository"] = r.Repository
+	}
+	if r.Revision != "" {
+		info["revision"] = r.Revision
+	}
 	if r.Status == "waiting" {
 		info["gate"] = fields{"id": r.GateID, "prompt": r.GatePrompt, "answers": r.Answers, "digest": r.Reviewed, "expires": r.Expires}
+	}
+	if r.Publication != nil {
+		info["publication"] = r.Publication
 	}
 	files := []fields{}
 	for i, ref := range r.Artifacts {
@@ -143,13 +155,30 @@ func (a api) write(w http.ResponseWriter, req *http.Request, actor, op string) {
 		send(w, 413, fields{"error": "body exceeds 1 MiB"})
 		return
 	}
-	var input struct {
-		Task, Answer, Digest string
-		Version              *int
+	var submit struct{ Task, Ref string }
+	var version struct{ Version *int }
+	var decision struct {
+		Answer, Digest string
+		Version        *int
+	}
+	var publication struct {
+		runtime.PublishOptions
+		Version *int
+	}
+	var input any
+	switch op {
+	case "submit":
+		input = &submit
+	case "publish":
+		input = &publication
+	case "approve":
+		input = &decision
+	case "cancel":
+		input = &version
 	}
 	d := json.NewDecoder(strings.NewReader(string(raw)))
 	d.DisallowUnknownFields()
-	if d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF {
+	if d.Decode(input) != nil || d.Decode(new(any)) != io.EOF {
 		send(w, 400, fields{"error": "invalid JSON body"})
 		return
 	}
@@ -173,30 +202,38 @@ func (a api) write(w http.ResponseWriter, req *http.Request, actor, op string) {
 	}
 	var r *storage.Run
 	if op == "submit" {
-		if strings.TrimSpace(input.Task) == "" || input.Version != nil || input.Digest != "" || input.Answer != "" {
-			send(w, 400, fields{"error": "supply only a task"})
+		if strings.TrimSpace(submit.Task) == "" {
+			send(w, 400, fields{"error": "supply task and optional ref only"})
 			return
 		}
-		r, err = a.rt.Submit(runtime.Request{Prompt: input.Task, Write: write})
+		r, err = a.rt.SubmitContext(req.Context(), runtime.Request{Prompt: submit.Task, Ref: submit.Ref, Write: write})
 	} else {
 		r, err = a.rt.Store.Get(req.PathValue("id"))
 		if err != nil {
 			problem(w, err)
 			return
 		}
-		if input.Version == nil || input.Task != "" || op == "cancel" && (input.Answer != "" || input.Digest != "") {
+		if op == "approve" {
+			version.Version = decision.Version
+		}
+		if op == "publish" {
+			version.Version = publication.Version
+		}
+		if version.Version == nil {
 			send(w, 400, fields{"error": "expected version"})
 			return
 		}
 		switch {
-		case r.Version != *input.Version:
+		case r.Version != *version.Version:
 			err = storage.Conflict
 		case op == "cancel":
 			err = a.rt.Cancel(r, write)
-		case r.GateID != req.PathValue("gate") || r.Reviewed != input.Digest:
+		case op == "publish":
+			_, err = a.rt.PublishRun(req.Context(), r, publication.PublishOptions, write)
+		case r.GateID != req.PathValue("gate") || r.Reviewed != decision.Digest:
 			err = storage.Conflict
 		default:
-			err = a.rt.Decide(req.Context(), r, input.Answer, write)
+			err = a.rt.Decide(req.Context(), r, decision.Answer, write)
 		}
 	}
 	if err != nil {
@@ -205,5 +242,5 @@ func (a api) write(w http.ResponseWriter, req *http.Request, actor, op string) {
 		}
 		return
 	}
-	accepted(storage.Receipt{ID: r.ID, Status: r.Status, Version: r.Version})
+	accepted(storage.Receipt{ID: r.ID, Status: r.Status, Version: r.Version, Publication: r.Publication})
 }

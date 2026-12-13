@@ -30,3 +30,32 @@ type Runner interface {
 type ArtifactStore interface {
 	Put(context.Context, string, string, []byte) (string, error)
 }
+type RepoSpec struct {
+	Forge, Owner, Name, Ref string
+}
+
+func (r RepoSpec) ID() string { return r.Forge + "/" + r.Owner + "/" + r.Name }
+
+type SourceSnapshot struct {
+	Repository, Revision, Ref string
+	Pack                      []byte
+}
+type PublishRequest struct {
+	Repository, Forge, Owner, Name    string
+	BaseRef, BaseRevision, HeadBranch string
+	Title, Body, RunID                string
+	Draft                             bool
+	Patch, SourcePack                 []byte
+}
+type Publication struct {
+	URL      string `json:"url"`
+	Number   int    `json:"number,omitempty"`
+	Branch   string `json:"branch"`
+	Base     string `json:"base"`
+	Revision string `json:"revision"`
+	Draft    bool   `json:"draft"`
+}
+type Forge interface {
+	Fetch(context.Context, RepoSpec) (SourceSnapshot, error)
+	Publish(context.Context, PublishRequest) (Publication, error)
+}

@@ -7,14 +7,14 @@ OFR reads the factory definition and the source checkout separately. For example
 | Declaration in `factory.yaml` | Current behavior |
 |---|---|
 | `repositories: []` | Work starts in an empty Git workspace unless you supply a checkout. |
-| One repository | OFR checks the origin of the checkout supplied by `--repo PATH` or `repository: PATH`. Without either, it uses a pinned service snapshot or looks for a matching checkout containing the factory directory. |
+| One repository | OFR checks the origin of `--repo PATH` or `repository: PATH`. Without either, it uses a pinned service snapshot, an authorized controller-side forge (`forges.<name>` in operator config), or a matching checkout containing the factory directory. |
 | Multiple repositories | Planning stops. OFR cannot yet assemble multiple or deferred checkouts. |
 
-Check `Source` in `ofr plan` for `explicit`, `factory`, `snapshot` or `empty`. A selected checkout includes its absolute path in `Checkout` and its verified declaration, if any, in `Repository`. An explicit mismatch blocks planning even if the factory checkout matches.
+Check `Source` in `ofr plan` for `explicit`, `factory`, `forge`, `snapshot` or `empty`. A selected checkout includes its absolute path in `Checkout` and its verified declaration, if any, in `Repository`. `Publish: true` indicates that operator-authorized PR publication is enabled for the declared repository. An explicit mismatch blocks planning even if the factory checkout matches.
 
 Set `codeForge` on the repository or supply a single entry in `codeForges`. For example, `{codeForge: github, owner: team, name: app}` matches both `https://github.com/team/app.git` and `git@github.com:team/app.git`. OFR checks one local `origin` fetch URL using HTTPS or SSH. It recognizes GitHub, GitLab, Bitbucket and Azure DevOps public hosts. Use the full namespace for GitLab subgroups and `organization/project` as the Azure DevOps owner. Missing or ambiguous origins and unknown hosts block planning. This offline check cannot prove that a commit came from the forge.
 
-The [OFS repository declaration](../spec/upstream/schemas/factory.schema.json#L38) describes the intended source. OFR validates repository references, but does not clone from a forge, select a pull request based on a webhook, or publish a patch as a pull request. Verify the checkout before running a worker.
+When a forge is configured in operator YAML (for example `forges.github` with `allow: [team/*]` and `token: GITHUB_TOKEN`), the OFR controller fetches the declared repository at submission time, resolves an immutable commit SHA, and stores a verified source snapshot with the run. Workers never receive forge credentials. With `forges.github.publish.enabled: true`, an authorized caller can publish a completed run's verified patch as a pull request (`ofr runs ID --publish` or `POST /v1/runs/{id}/publish`) without giving workers push access.
 
 ## What can I configure once, and what changes between runs?
 

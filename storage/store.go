@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Sparta-AI-Dev/open-factory-runtime/plugin"
 	_ "github.com/lib/pq"
 	_ "modernc.org/sqlite"
 	"net/url"
@@ -31,13 +32,17 @@ type Store struct {
 	owner      *sql.Conn
 	lock       *sql.DB
 }
+type Publication = plugin.Publication
 type Run struct {
+	Approved                                                                                                  bool `json:",omitempty"`
 	GateOpen                                                                                                  bool
 	GateAnswers                                                                                               map[string]string
 	SourceDigest                                                                                              string
 	Workers                                                                                                   map[string]string
 	Snapshot                                                                                                  json.RawMessage `json:"-"`
 	ID, Factory, Digest, Status, Prompt, Worker, Stage, Automation, Output, Error, Gate, GatePrompt, Revision string
+	Repository, BaseRef                                                                                       string       `json:",omitempty"`
+	Publication                                                                                               *Publication `json:",omitempty"`
 	Patch                                                                                                     []byte
 	History, Artifacts                                                                                        []string
 	Done                                                                                                      bool
@@ -49,9 +54,10 @@ type Run struct {
 }
 type Write struct{ Key, Hash, Actor, Decision string }
 type Receipt struct {
-	ID      string `json:"id"`
-	Status  string `json:"status"`
-	Version int    `json:"version"`
+	ID          string       `json:"id"`
+	Status      string       `json:"status"`
+	Version     int          `json:"version"`
+	Publication *Publication `json:"publication,omitempty"`
 }
 
 func ID() string           { return rand.Text() }
@@ -348,7 +354,7 @@ func record(tx *sql.Tx, r *Run, gate, reviewed string) error {
 		w = *r.Write
 	}
 	if w.Key != "" {
-		b, _ := json.Marshal(Receipt{r.ID, r.Status, r.Version})
+		b, _ := json.Marshal(Receipt{ID: r.ID, Status: r.Status, Version: r.Version, Publication: r.Publication})
 		res, e := tx.Exec("INSERT INTO ofr_receipts VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", r.Factory, w.Key, w.Hash, string(b))
 		if e != nil {
 			return e
@@ -488,6 +494,17 @@ func (s *Store) Get(id string) (*Run, error) {
 		return nil, errors.New("incomplete checkpoint")
 	}
 	return r, rows.Err()
+}
+func (s *Store) SaveSource(revision, ref string) error {
+	tx, e := s.begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	if _, e = tx.Exec("INSERT INTO ofr_sources VALUES($1,$2) ON CONFLICT DO NOTHING", revision, ref); e != nil {
+		return e
+	}
+	return tx.Commit()
 }
 func (s *Store) Status(id string) (string, error) {
 	var st string

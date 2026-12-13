@@ -8,12 +8,13 @@ Use loopback for local development and a private TLS proxy for remote clients. K
 
 | Operation | Permission | Request |
 |---|---|---|
-| POST /v1/runs | submit | `{"task":"Plan CSV export"}` |
+| POST /v1/runs | submit | `{"task":"Plan CSV export"}` with optional `"ref"` for forge sources. |
 | GET /v1/runs | read | Optional `?limit=25&after=ID`. Use the returned `next` cursor until empty. Maximum 100. |
-| GET /v1/runs/{id} | read | Returns status, stage, version, artifacts and the pending gate if waiting. |
+| GET /v1/runs/{id} | read | Returns status, stage, version, artifacts, any pending gate, and repository/publication metadata. |
 | GET /v1/runs/{id}/artifacts/{index} | read | Follow the supplied href to retrieve verified bytes. |
 | POST /v1/runs/{id}/gates/{gate}/decisions | approve | Send version, digest and answer. Use the gate occurrence ID. |
 | POST /v1/runs/{id}/cancel | cancel | `{"version":3}` using the current version. |
+| POST /v1/runs/{id}/publish | publish | `{"version":4}` with optional `title`, `body`, `base` and `draft` to open a PR from the verified patch. |
 
 For each POST include a new `Idempotency-Key` of up to 200 bytes. Retry the exact body with that key after a lost response. A successful write returns HTTP 202, a Location and a receipt with id, status and version. Poll for the latest state. Conflicting keys or stale decisions return 409. Invalid inputs return 400, oversized bodies 413, missing or insufficient credentials 401 or 403 and unavailable state or artifacts 503.
 
