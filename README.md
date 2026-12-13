@@ -3,11 +3,11 @@
 [![Open Factory Spec v0.1](https://img.shields.io/badge/OFS-v0.1-blue)](spec/upstream/SPEC.md)
 [![Status: Experimental](https://img.shields.io/badge/status-Experimental-orange)](docs/compatibility.md)
 
-Open Factory Runtime (OFR) is a self-hosted control plane for bringing **Factory as Code** to coding agents. Declare your workers, instructions, repositories, workflows, approvals and triggers in version-controlled files using the [Open Factory Spec (OFS)](spec/upstream/SPEC.md). **One factory can coordinate work across multiple repositories.** Run it locally or serve it behind your application.
+Open Factory Runtime (OFR) is an independent implementation of the [Open Factory Spec (OFS)](spec/upstream/SPEC.md) maintained by [Sparta](https://www.sparta.dev). It provides a self-hosted control plane for operationalizing **Factory as Code**. Instead of ad-hoc single-agent prompts, you declare agent roles (`foreman`, `architect`, `engineer`, `reviewer`), prompts, skills, repositories, human approval gates, and triggers in version-controlled files.
 
-For example, a developer requests a change through your portal. Your backend calls OFR’s [private HTTP API](docs/api.md). OFR follows the workflow in your repository, asks an architect agent for a plan, waits for a reviewer’s approval, then sends an engineer agent to prepare a patch. OFR records each handoff and decision so your team can audit the run.
+Give a factory a task (from your terminal, a CI job, a webhook, or your own web application) and OFR checks out the declared repository (or repositories) into a clean workspace, coordinates each stage, pauses for human approval where required, and records an auditable log and Git patch.
 
-The same Go executable runs a task locally or serves your application over HTTP. Both modes use one workflow interpreter and support [part of OFS v0.1](docs/compatibility.md). OFR is an independent implementation maintained by [Sparta](https://www.sparta.dev).
+One Go executable runs tasks locally or serves your application over HTTP using the same workflow interpreter, with no external workflow server required.
 
 [Glossary](docs/glossary.md) · [FAQ](docs/faq.md) · [CLI](docs/cli.md) · [HTTP API](docs/api.md) · [Examples](examples/README.md)
 
@@ -33,7 +33,7 @@ ofr run "Add CSV export to the orders page"
 ofr runs
 ```
 
-The [default factory](templates/default) simulates the foreman, architect, engineer and reviewer. It needs no model key and makes no code edits. Use the printed ID with `ofr runs ID --logs` or `ofr runs ID --artifacts`. Commit the definitions in `.factory/`. Embedded SQLite and local files keep private run history in `.factory/.ofr/`.
+The [default factory](templates/default) starts with `repositories: []` and the built-in `mock` harness, simulating the foreman, architect, engineer and reviewer in an empty workspace with no model key and no code edits. Use the printed ID with `ofr runs ID --logs` or `ofr runs ID --artifacts`. Commit the definitions in `.factory/`; embedded SQLite and local files keep private run history in `.factory/.ofr/`. To work on real code, pass `--repo .` for a single checkout or [declare repositories](#work-across-repositories) in `factory.yaml`.
 
 **Upgrading from schema v1?** Back up your database and files together. Follow the [offline migration guide](docs/deployment.md#upgrade-from-schema-v1) before using existing state.
 
@@ -44,14 +44,18 @@ Suppose a change to the orders API also needs a client update. Declare both in `
 ```yaml
 codeForges: [github]
 repositories:
-  - {owner: my-org, name: orders}
-  - {owner: my-org, name: client, deferred: true}
+  - { owner: my-org, name: orders }
+  - { owner: my-org, name: client, deferred: true }
 ```
 
-Add this field to the implementing worker’s Markdown front matter.
+To fetch the client repository when the engineer starts, open `.factory/workers/engineer/worker.md`. Add `requiredRepos` between the two `---` lines at the top. Keep the existing settings and instructions.
 
-```yaml
-requiredRepos: [{owner: my-org, name: client}]
+```markdown
+---
+workerRole: implement
+requiredRepos: [{ owner: my-org, name: client }]
+---
+Make focused changes in the workspace.
 ```
 
 In the operator config, authorize the repositories and name the environment variable holding the forge credential.

@@ -62,7 +62,7 @@ To avoid repeating flags, save defaults (`agent`, `image`, custom paths, secret 
 Edit the files under `.factory/` and verify them offline with `ofr validate`:
 
 - **Workflow and roles:** Edit `.factory/factory.yaml` to change stages, `blueprint` routing, or `workerDefaults`. Every factory must declare exactly one `foreman`.
-- **Worker instructions:** Edit `.factory/workers/<name>/worker.md` (Markdown body plus YAML front matter for per-worker overrides such as `harness` or `requiredRepos`).
+- **Worker instructions:** Edit `.factory/workers/<name>/worker.md`—write the prompt in Markdown, and put per-worker settings like `harness` or `requiredRepos` in the YAML header between the `---` lines at the top of the file.
 - **Skills:** Add reusable `SKILL.md` files under `.factory/skills/` (shared) or `.factory/workers/<name>/skills/` (worker-specific overrides).
 - **Human approval gates:** Add `gates` to any blueprint stage (for example `outputs: approve|revise` with matching `when:` edges). Runs pause at `waiting` until you run `ofr resume ID --answer approve` or decide through the HTTP API ([human-approval example](../examples/workflows/human-approval)).
 - **Templates:** Start from `ofr init --template webhook` or any local folder or HTTPS Git repository ([sharing templates](templates.md)).
