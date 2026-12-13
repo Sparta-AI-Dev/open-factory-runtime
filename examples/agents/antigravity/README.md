@@ -1,10 +1,10 @@
-# gemini review
+# antigravity review
 
-Install [gemini](https://geminicli.com/docs/cli/headless/) and authenticate with its local sign-in flow.
+Install [Antigravity CLI (`agy`)](https://antigravity.google/docs/cli/reference) and authenticate with its local sign-in flow.
 From this directory, set REPO to a trusted local Git checkout. Only committed files are copied.
 
 ```sh
-gemini --version
+agy --version
 ofr validate
 ofr plan --trusted --repo "$REPO"
 ofr run --trusted --repo "$REPO" "Review the README"

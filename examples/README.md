@@ -58,7 +58,7 @@ Dispatch assumes an authenticated local caller. Do not pass arbitrary public pay
 
 ## More
 
-- [Codex](agents/codex), [Claude Code](agents/claude-code), [Gemini CLI](agents/gemini), [OpenCode](agents/opencode)
+- [Codex](agents/codex), [Claude Code](agents/claude-code), [Antigravity CLI](agents/antigravity), [OpenCode](agents/opencode)
 - [Mixed tools](agents/multi-agent)
 - [Review, rework and resume](workflows/human-approval)
 - [State and artifact backends](../docs/deployment.md)

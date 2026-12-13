@@ -46,7 +46,7 @@ ofr run --agent codex --image my-codex:local --repo . "Review the README"
 |---|---|---|
 | codex | codex | CODEX_API_KEY |
 | claude-code | claude | ANTHROPIC_API_KEY |
-| gemini | gemini | GEMINI_API_KEY |
+| antigravity | agy | GEMINI_API_KEY |
 | opencode | opencode | OPENAI_API_KEY |
 
 OFR mounts the workspace at `/work`, sets HOME to `/tmp` and runs the tool as the host UID and GID. Docker workers have a 2 GiB memory limit, two CPUs and 256 processes. Pin the image by digest. Keep the Docker socket out of workers.

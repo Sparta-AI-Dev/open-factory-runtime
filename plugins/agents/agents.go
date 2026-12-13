@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-var Programs = map[string]string{"mock": "", "codex": "codex", "claude-code": "claude", "gemini": "gemini", "opencode": "opencode"}
-var Credentials = map[string]string{"codex": "CODEX_API_KEY", "claude-code": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY", "opencode": "OPENAI_API_KEY"}
+var Programs = map[string]string{"mock": "", "codex": "codex", "claude-code": "claude", "antigravity": "agy", "opencode": "opencode"}
+var Credentials = map[string]string{"codex": "CODEX_API_KEY", "claude-code": "ANTHROPIC_API_KEY", "antigravity": "GEMINI_API_KEY", "opencode": "OPENAI_API_KEY"}
 
 type Adapter struct {
 	Name, Program string
@@ -30,8 +30,8 @@ func (a Adapter) Run(ctx context.Context, r plugin.Request) (string, error) {
 		cmd.Args = []string{"exec", "--skip-git-repo-check", "--sandbox", "workspace-write"}
 	case "claude-code":
 		cmd.Args = []string{"-p", "--output-format", "text"}
-	case "gemini":
-		cmd.Args = []string{"-p", "Follow the instructions on stdin."}
+	case "antigravity":
+		cmd.Args = []string{"-p", "Follow the instructions on stdin.", "--output-format", "text"}
 	case "opencode":
 		cmd.Args = []string{"run"}
 	default:

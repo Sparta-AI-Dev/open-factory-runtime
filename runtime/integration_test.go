@@ -12,7 +12,7 @@ import (
 )
 
 func TestAgentProcesses(t *testing.T) {
-	for _, name := range []string{"codex", "claude-code", "gemini", "opencode", "custom"} {
+	for _, name := range []string{"codex", "claude-code", "antigravity", "opencode", "custom"} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "adapter")
 			script := "#!/bin/sh\ncat > instructions.txt\nprintf 'hello from " + name + "'\n"
