@@ -111,9 +111,27 @@ func (o *cliOptions) storageCommand() *cobra.Command {
 	c := &cobra.Command{Use: "storage", GroupID: "tools", Short: "Administer storage"}
 	var from, reason string
 	var apply bool
-	add := func(use, help string, n int, fn action) *cobra.Command {
+	add := func(use, help string, n int, fn action, multiFn func(context.Context, *runtime.Host, []string) error) *cobra.Command {
 		sub := &cobra.Command{Use: use, Short: help, Args: cobra.ExactArgs(n)}
-		c.AddCommand(o.bind(sub, fn, configOnly))
+		o.bind(sub, fn, configOnly)
+		if multiFn != nil {
+			single := sub.RunE
+			sub.RunE = func(c *cobra.Command, args []string) error {
+				if o.config != "" {
+					cfg, err := o.settings()
+					if err != nil {
+						return err
+					}
+					if cfg.IsMulti() {
+						h := runtime.NewHost(cfg)
+						defer h.Close()
+						return multiFn(c.Context(), h, args)
+					}
+				}
+				return single(c, args)
+			}
+		}
+		c.AddCommand(sub)
 		return sub
 	}
 	ready := func(err error) error {
@@ -122,8 +140,14 @@ func (o *cliOptions) storageCommand() *cobra.Command {
 		}
 		return o.printValue("schema v2 ready")
 	}
-	add("init", "Provision storage", 0, func(ctx context.Context, rt *runtime.Runtime, _ []string) error { return ready(rt.Provision(ctx)) })
-	add("status", "Check existing storage", 0, func(ctx context.Context, rt *runtime.Runtime, _ []string) error { return ready(rt.Admin(false, true)) })
+	add("init", "Provision storage", 0,
+		func(ctx context.Context, rt *runtime.Runtime, _ []string) error { return ready(rt.Provision(ctx)) },
+		func(ctx context.Context, h *runtime.Host, _ []string) error { return ready(h.Provision(ctx)) },
+	)
+	add("status", "Check existing storage", 0,
+		func(ctx context.Context, rt *runtime.Runtime, _ []string) error { return ready(rt.Admin(false, true)) },
+		func(ctx context.Context, h *runtime.Host, _ []string) error { return ready(h.Admin(false, true)) },
+	)
 	offline := func(*cobra.Command, []string) error {
 		if o.config == "" {
 			return fmt.Errorf("offline administration requires explicit --config")
@@ -140,14 +164,19 @@ func (o *cliOptions) storageCommand() *cobra.Command {
 			return err
 		}
 		return o.printValue(report)
-	})
+	}, nil)
 	migrate.PreRunE = offline
 	migrate.Flags().StringVar(&from, "from", "", "v1 source configuration")
 	migrate.MarkFlagRequired("from")
 	migrate.Flags().BoolVar(&apply, "apply", false, "import into an empty destination")
-	abandon := add("abandon ID", "Record an unresolved attempt as abandoned", 1, func(ctx context.Context, rt *runtime.Runtime, args []string) error {
-		return rt.Abandon(ctx, args[0], reason)
-	})
+	abandon := add("abandon ID", "Record an unresolved attempt as abandoned", 1,
+		func(ctx context.Context, rt *runtime.Runtime, args []string) error {
+			return rt.Abandon(ctx, args[0], reason)
+		},
+		func(ctx context.Context, h *runtime.Host, args []string) error {
+			return h.Abandon(ctx, args[0], reason)
+		},
+	)
 	abandon.PreRunE = offline
 	abandon.Flags().StringVar(&reason, "reason", "", "operator evidence for abandonment")
 	abandon.MarkFlagRequired("reason")

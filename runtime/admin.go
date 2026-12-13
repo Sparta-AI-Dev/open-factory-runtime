@@ -22,6 +22,23 @@ func (rt *Runtime) Migrate(ctx context.Context, old Config, apply bool) (map[str
 	}
 	return storage.ImportV1(ctx, old.Storage.State, old.Storage.Artifacts, rt.Factory.Name, rt.Store)
 }
+
+func abandonRun(store *storage.Store, id, reason string, standalone bool) error {
+	r, err := store.Get(id)
+	if err != nil {
+		return err
+	}
+	if r.Status != "outcome_unknown" && !(standalone && (r.Status == "running" || r.Status == "cancel_requested")) {
+		return errors.New("only unresolved attempts can be abandoned")
+	}
+	u, err := user.Current()
+	if err != nil {
+		return err
+	}
+	r.Write = &storage.Write{Actor: u.Username, Decision: reason}
+	return store.Save(r, "abandoned", "unknown")
+}
+
 func (rt *Runtime) Abandon(ctx context.Context, id, reason string) error {
 	if strings.TrimSpace(reason) == "" {
 		return errors.New("record the reason with --reason")
@@ -34,17 +51,5 @@ func (rt *Runtime) Abandon(ctx context.Context, id, reason string) error {
 			return e
 		}
 	}
-	r, e := rt.Store.Get(id)
-	if e != nil {
-		return e
-	}
-	if r.Status != "outcome_unknown" && !(rt.Config.Service.Deployment == "" && (r.Status == "running" || r.Status == "cancel_requested")) {
-		return errors.New("only unresolved attempts can be abandoned")
-	}
-	u, e := user.Current()
-	if e != nil {
-		return e
-	}
-	r.Write = &storage.Write{Actor: u.Username, Decision: reason}
-	return rt.Store.Save(r, "abandoned", "unknown")
+	return abandonRun(rt.Store, id, reason, rt.Config.Service.Deployment == "")
 }

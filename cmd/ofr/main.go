@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/Sparta-AI-Dev/open-factory-runtime/factory"
@@ -241,6 +242,23 @@ func (o *cliOptions) planCommand() *cobra.Command {
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if capabilities {
 			return o.capabilities(false)
+		}
+		if o.config != "" {
+			cfg, err := o.settings()
+			if err != nil {
+				return err
+			}
+			if cfg.IsMulti() {
+				h := runtime.NewHost(cfg)
+				blocked := h.ValidateStatic()
+				if err := o.printValue(map[string]any{"mode": "multi-factory", "deployment": cfg.Service.Deployment, "factories": len(cfg.Factories), "blocked": blocked}); err != nil {
+					return err
+				}
+				if len(blocked) > 0 {
+					return fmt.Errorf("OFR200: %s", strings.Join(blocked, "; "))
+				}
+				return nil
+			}
 		}
 		return plan(c, args)
 	}

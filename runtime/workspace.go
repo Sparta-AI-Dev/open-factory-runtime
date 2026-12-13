@@ -65,9 +65,6 @@ func (rt *Runtime) saveSource(ctx context.Context, rev string, pack []byte) (str
 	if err != nil {
 		return "", err
 	}
-	if _, err = rt.Store.Read(ctx, "source", ref); err != nil {
-		return "", err
-	}
 	return ref, rt.Store.SaveSource(rev, ref)
 }
 

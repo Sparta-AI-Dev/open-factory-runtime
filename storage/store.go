@@ -63,7 +63,16 @@ type Receipt struct {
 func ID() string           { return rand.Text() }
 func Hash(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
+const MultiScope = "*"
+
 var Conflict = errors.New("run changed or idempotency key reused, reload before continuing")
+
+const factoriesDDL = `
+CREATE TABLE IF NOT EXISTS ofr_factories(repository TEXT PRIMARY KEY,factory TEXT NOT NULL UNIQUE,ref TEXT NOT NULL,revision TEXT NOT NULL,digest TEXT NOT NULL,subdir TEXT NOT NULL,enabled INTEGER NOT NULL,updated TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ofr_factory_events(repository TEXT NOT NULL,at TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,revision TEXT NOT NULL,digest TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ofr_factory_events_repo ON ofr_factory_events(repository,at);
+CREATE INDEX IF NOT EXISTS ofr_service_ready ON ofr_runs(status,ready,id);
+CREATE INDEX IF NOT EXISTS ofr_service_expiry ON ofr_runs(status,expires);`
 
 const schema = `
 CREATE TABLE IF NOT EXISTS ofr_schema(version INTEGER PRIMARY KEY);
@@ -79,7 +88,7 @@ CREATE TABLE IF NOT EXISTS ofr_inputs(run TEXT PRIMARY KEY,prompt TEXT NOT NULL)
 CREATE TABLE IF NOT EXISTS ofr_events(run TEXT,version INTEGER,at TEXT,status TEXT,actor TEXT,decision TEXT,gate TEXT,reviewed TEXT,PRIMARY KEY(run,version));
 CREATE TABLE IF NOT EXISTS ofr_segments(run TEXT,version INTEGER,body TEXT,PRIMARY KEY(run,version));
 CREATE TABLE IF NOT EXISTS ofr_attempts(id TEXT PRIMARY KEY,run TEXT,step INTEGER,session TEXT,target TEXT,input TEXT,deadline BIGINT,status TEXT,checkpoint TEXT,UNIQUE(run,step));
-CREATE TABLE IF NOT EXISTS ofr_receipts(scope TEXT,keyhash TEXT,request TEXT,response TEXT,PRIMARY KEY(scope,keyhash));`
+CREATE TABLE IF NOT EXISTS ofr_receipts(scope TEXT,keyhash TEXT,request TEXT,response TEXT,PRIMARY KEY(scope,keyhash));` + factoriesDDL
 
 func connect(state Config, create, readonly bool) (*sql.DB, error) {
 	driver, dsn := "sqlite", state.Path
@@ -174,6 +183,10 @@ func OpenMode(state, art Config, scope, deployment string, create, readonly bool
 			if _, err = tx.Exec("INSERT INTO ofr_owner VALUES(1,$1,$2,0)", deployment, marker); err != nil {
 				return nil, err
 			}
+		} else if v == 2 {
+			if _, err = tx.Exec(factoriesDDL); err != nil {
+				return nil, err
+			}
 		}
 		if err = tx.Commit(); err != nil {
 			return nil, err
@@ -198,8 +211,8 @@ func OpenMode(state, art Config, scope, deployment string, create, readonly bool
 			return nil, fmt.Errorf("artifact store identity: %w", err)
 		}
 		if !strings.HasPrefix(string(identity), serviceIdentity(deployment, scope)) {
-			// Early v2 markers only included the deployment. Check existing run ownership.
-			if !strings.HasPrefix(string(identity), deployment+"-") {
+			// Early v2 markers only included the deployment. Never allow MultiScope fallback.
+			if scope == MultiScope || !strings.HasPrefix(string(identity), deployment+"-") {
 				return nil, errors.New("service factory identity mismatch")
 			}
 			var other bool
@@ -222,7 +235,11 @@ func (s *Store) Acquire(ctx context.Context, state Config) error {
 	}
 	var err error
 	if state.Type == "postgres" {
-		s.DB.SetMaxOpenConns(2)
+		conns := 2
+		if s.Scope == MultiScope {
+			conns = 8
+		}
+		s.DB.SetMaxOpenConns(conns)
 		s.owner, err = s.DB.Conn(ctx)
 		if err != nil {
 			return err
@@ -286,17 +303,24 @@ func (s *Store) begin() (*sql.Tx, error) {
 	}
 	return tx, nil
 }
-func (s *Store) Replay(w *Write) (Receipt, error) {
-	var got Receipt
+func (s *Store) ReplayRaw(w *Write) ([]byte, error) {
 	var h, b string
 	e := s.DB.QueryRow("SELECT request,response FROM ofr_receipts WHERE scope=$1 AND keyhash=$2", s.Scope, w.Key).Scan(&h, &b)
 	if e != nil {
-		return got, e
+		return nil, e
 	}
 	if h != w.Hash {
-		return got, Conflict
+		return nil, Conflict
 	}
-	e = json.Unmarshal([]byte(b), &got)
+	return []byte(b), nil
+}
+func (s *Store) Replay(w *Write) (Receipt, error) {
+	var got Receipt
+	b, e := s.ReplayRaw(w)
+	if e != nil {
+		return got, e
+	}
+	e = json.Unmarshal(b, &got)
 	return got, e
 }
 func cursor(r *Run) string {
@@ -311,9 +335,19 @@ func cursor(r *Run) string {
 	b, _ := json.Marshal(c)
 	return string(b)
 }
+func (s *Store) runScope(r *Run) string {
+	if s.Scope == MultiScope && r.Factory != "" {
+		return r.Factory
+	}
+	return s.Scope
+}
 func (s *Store) Create(r *Run, delivery string) (bool, error) {
 	r.ID = ID()
-	r.Factory = s.Scope
+	scope := s.runScope(r)
+	if scope == "" || scope == MultiScope {
+		return false, errors.New("run requires a factory scope")
+	}
+	r.Factory = scope
 	r.Status = "queued"
 	r.Updated = time.Now().UTC().Format(time.RFC3339Nano)
 	tx, e := s.begin()
@@ -326,7 +360,7 @@ func (s *Store) Create(r *Run, delivery string) (bool, error) {
 			return false, e
 		}
 	}
-	res, e := tx.Exec("INSERT INTO ofr_runs VALUES($1,$2,NULLIF($3,''),$4,0,$5,$6,0,$7) ON CONFLICT(scope,delivery) DO NOTHING", r.ID, s.Scope, delivery, r.Status, r.Updated, r.Digest, cursor(r))
+	res, e := tx.Exec("INSERT INTO ofr_runs VALUES($1,$2,NULLIF($3,''),$4,0,$5,$6,0,$7) ON CONFLICT(scope,delivery) DO NOTHING", r.ID, scope, delivery, r.Status, r.Updated, r.Digest, cursor(r))
 	if e != nil {
 		return false, e
 	}
@@ -336,7 +370,7 @@ func (s *Store) Create(r *Run, delivery string) (bool, error) {
 	if _, e = tx.Exec("INSERT INTO ofr_inputs VALUES($1,$2)", r.ID, r.Prompt); e != nil {
 		return false, e
 	}
-	if e = record(tx, r, "", ""); e != nil {
+	if e = record(tx, s.Scope, r, "", ""); e != nil {
 		return false, e
 	}
 	return true, tx.Commit()
@@ -348,20 +382,31 @@ type segment struct {
 	OutputStart        *int   `json:",omitempty"`
 }
 
-func record(tx *sql.Tx, r *Run, gate, reviewed string) error {
+func saveReceipt(tx *sql.Tx, scope string, w *Write, response any) error {
+	if w == nil || w.Key == "" {
+		return nil
+	}
+	b, err := json.Marshal(response)
+	if err != nil {
+		return err
+	}
+	res, err := tx.Exec("INSERT INTO ofr_receipts VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", scope, w.Key, w.Hash, string(b))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return Conflict
+	}
+	return nil
+}
+
+func record(tx *sql.Tx, receiptScope string, r *Run, gate, reviewed string) error {
 	var w Write
 	if r.Write != nil {
 		w = *r.Write
 	}
-	if w.Key != "" {
-		b, _ := json.Marshal(Receipt{ID: r.ID, Status: r.Status, Version: r.Version, Publication: r.Publication})
-		res, e := tx.Exec("INSERT INTO ofr_receipts VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", r.Factory, w.Key, w.Hash, string(b))
-		if e != nil {
-			return e
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return Conflict
-		}
+	if err := saveReceipt(tx, receiptScope, r.Write, Receipt{ID: r.ID, Status: r.Status, Version: r.Version, Publication: r.Publication}); err != nil {
+		return err
 	}
 	if r.HistoryCount < len(r.History) || r.ArtifactCount < len(r.Artifacts) {
 		d := segment{History: r.History[r.HistoryCount:], Artifacts: r.Artifacts[r.ArtifactCount:]}
@@ -410,7 +455,7 @@ func (s *Store) Save(r *Run, status, effect string) error {
 		next.Attempt = ID()
 	}
 	query := "UPDATE ofr_runs SET status=$1,data=$2,version=$3,ready=$4,expires=$5 WHERE id=$6 AND scope=$7 AND version=$8"
-	args := []any{status, cursor(&next), next.Version, next.Updated, next.Expires, next.ID, s.Scope, r.Version}
+	args := []any{status, cursor(&next), next.Version, next.Updated, next.Expires, next.ID, s.runScope(r), r.Version}
 	// Artifact verification can outlast the approval window.
 	if r.Status == "waiting" && status == "queued" {
 		query += " AND status='waiting' AND (expires=0 OR expires>$9)"
@@ -432,7 +477,7 @@ func (s *Store) Save(r *Run, status, effect string) error {
 	if e != nil {
 		return e
 	}
-	if e = record(tx, &next, r.GateID, r.Reviewed); e != nil {
+	if e = record(tx, s.Scope, &next, r.GateID, r.Reviewed); e != nil {
 		return e
 	}
 	if e = tx.Commit(); e == nil {
@@ -445,10 +490,16 @@ func (s *Store) Save(r *Run, status, effect string) error {
 func (s *Store) Summary(id string) (*Run, error) {
 	var r Run
 	var data []byte
-	if err := s.DB.QueryRow("SELECT data FROM ofr_runs WHERE id=$1 AND scope=$2", id, s.Scope).Scan(&data); err != nil {
+	var err error
+	if s.Scope == MultiScope {
+		err = s.DB.QueryRow("SELECT data FROM ofr_runs WHERE id=$1", id).Scan(&data)
+	} else {
+		err = s.DB.QueryRow("SELECT data FROM ofr_runs WHERE id=$1 AND scope=$2", id, s.Scope).Scan(&data)
+	}
+	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(data, &r); err != nil {
+	if err = json.Unmarshal(data, &r); err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -457,11 +508,17 @@ func (s *Store) Summary(id string) (*Run, error) {
 func (s *Store) Get(id string) (*Run, error) {
 	var b string
 	r := new(Run)
-	if e := s.DB.QueryRow("SELECT data,prompt FROM ofr_runs JOIN ofr_inputs ON id=run WHERE id=$1 AND scope=$2", id, s.Scope).Scan(&b, &r.Prompt); e != nil {
+	var e error
+	if s.Scope == MultiScope {
+		e = s.DB.QueryRow("SELECT data,prompt FROM ofr_runs JOIN ofr_inputs ON id=run WHERE id=$1", id).Scan(&b, &r.Prompt)
+	} else {
+		e = s.DB.QueryRow("SELECT data,prompt FROM ofr_runs JOIN ofr_inputs ON id=run WHERE id=$1 AND scope=$2", id, s.Scope).Scan(&b, &r.Prompt)
+	}
+	if e != nil {
 		return nil, e
 	}
 	prompt := r.Prompt
-	if e := json.Unmarshal([]byte(b), r); e != nil {
+	if e = json.Unmarshal([]byte(b), r); e != nil {
 		return nil, e
 	}
 	r.Prompt = prompt
@@ -508,11 +565,28 @@ func (s *Store) SaveSource(revision, ref string) error {
 }
 func (s *Store) Status(id string) (string, error) {
 	var st string
-	e := s.DB.QueryRow("SELECT status FROM ofr_runs WHERE id=$1 AND scope=$2", id, s.Scope).Scan(&st)
-	return st, e
+	if s.Scope == MultiScope {
+		return st, s.DB.QueryRow("SELECT status FROM ofr_runs WHERE id=$1", id).Scan(&st)
+	}
+	return st, s.DB.QueryRow("SELECT status FROM ofr_runs WHERE id=$1 AND scope=$2", id, s.Scope).Scan(&st)
 }
 func (s *Store) Page(after string, n int) ([]Run, error) {
-	rows, e := s.DB.Query("SELECT data FROM ofr_runs WHERE scope=$1 AND id>$2 ORDER BY id LIMIT $3", s.Scope, after, n)
+	return s.PageScope("", after, n)
+}
+func (s *Store) PageScope(scope, after string, n int) ([]Run, error) {
+	if s.Scope != MultiScope && scope != "" && scope != s.Scope {
+		return []Run{}, nil
+	}
+	var rows *sql.Rows
+	var e error
+	switch {
+	case scope != "":
+		rows, e = s.DB.Query("SELECT data FROM ofr_runs WHERE scope=$1 AND id>$2 ORDER BY id LIMIT $3", scope, after, n)
+	case s.Scope == MultiScope:
+		rows, e = s.DB.Query("SELECT data FROM ofr_runs WHERE id>$1 ORDER BY id LIMIT $2", after, n)
+	default:
+		rows, e = s.DB.Query("SELECT data FROM ofr_runs WHERE scope=$1 AND id>$2 ORDER BY id LIMIT $3", s.Scope, after, n)
+	}
 	if e != nil {
 		return nil, e
 	}
@@ -533,13 +607,25 @@ func (s *Store) Page(after string, n int) ([]Run, error) {
 }
 
 const readyQuery = "SELECT id FROM ofr_runs WHERE scope=$1 AND status=$2 ORDER BY ready,id LIMIT $3"
+const serviceReadyQuery = "SELECT id FROM ofr_runs WHERE status=$1 ORDER BY ready,id LIMIT $2"
 
 func (s *Store) IDs(status string, limit int, expired int64) ([]string, error) {
-	q := readyQuery
-	args := []any{s.Scope, status, limit}
-	if expired > 0 {
-		q = "SELECT id FROM ofr_runs WHERE scope=$1 AND status=$2 AND expires>0 AND expires<=$3 ORDER BY expires LIMIT $4"
-		args = []any{s.Scope, status, expired, limit}
+	var q string
+	var args []any
+	if s.Scope == MultiScope {
+		q = serviceReadyQuery
+		args = []any{status, limit}
+		if expired > 0 {
+			q = "SELECT id FROM ofr_runs WHERE status=$1 AND expires>0 AND expires<=$2 ORDER BY expires LIMIT $3"
+			args = []any{status, expired, limit}
+		}
+	} else {
+		q = readyQuery
+		args = []any{s.Scope, status, limit}
+		if expired > 0 {
+			q = "SELECT id FROM ofr_runs WHERE scope=$1 AND status=$2 AND expires>0 AND expires<=$3 ORDER BY expires LIMIT $4"
+			args = []any{s.Scope, status, expired, limit}
+		}
 	}
 	rows, e := s.DB.Query(q, args...)
 	if e != nil {

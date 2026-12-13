@@ -2,11 +2,14 @@ package intake
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -167,7 +170,7 @@ func (s *stubForge) Fetch(_ context.Context, spec plugin.RepoSpec) (plugin.Sourc
 func (s *stubForge) Publish(_ context.Context, req plugin.PublishRequest) (plugin.Publication, error) {
 	s.calls++
 	return plugin.Publication{
-		URL:      "https://github.com/" + req.Owner + "/" + req.Name + "/pull/99",
+		URL:      "https://github.com/" + req.Repo.Owner + "/" + req.Repo.Name + "/pull/99",
 		Number:   99,
 		Branch:   req.HeadBranch,
 		Base:     req.BaseRef,
@@ -295,4 +298,217 @@ func TestServiceForgeFetchAndPublish(t *testing.T) {
 	if !strings.Contains(got, `"publication"`) || !strings.Contains(got, `"github/team/app"`) {
 		t.Fatalf("GET run missing forge fields: %s", got)
 	}
+}
+
+func makeBareFactoryRepo(t *testing.T, root, owner, name string) string {
+	t.Helper()
+	git := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s: %v", args, b, err)
+		}
+	}
+	bare := filepath.Join(root, owner, name+".git")
+	if err := os.MkdirAll(bare, 0700); err != nil {
+		t.Fatal(err)
+	}
+	git(bare, "init", "--bare", "--initial-branch=main", "-q")
+
+	work := t.TempDir()
+	git(work, "init", "--initial-branch=main", "-q")
+	for _, sub := range []string{".factory/workers/foreman", ".factory/automations/issues", ".factory/automations/hook", ".factory/webhooks"} {
+		if err := os.MkdirAll(filepath.Join(work, sub), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	facYAML := "schemaVersion: '0.1'\nname: " + name + "\ncodeForges: [github]\nrepositories:\n  - {owner: " + owner + ", name: " + name + "}\nworkerDefaults:\n  harness: {type: mock, model: ''}\n"
+	if err := os.WriteFile(filepath.Join(work, ".factory/factory.yaml"), []byte(facYAML), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, ".factory/workers/foreman/worker.md"), []byte("---\nworkerRole: foreman\n---\nHandle "+name+".\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, ".factory/automations/issues/automation.md"), []byte("---\ntriggers:\n  - {provider: github, event: issues, filter: {action: opened}}\n---\nTriage GitHub issue.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, ".factory/automations/hook/automation.md"), []byte("---\ntriggers:\n  - {provider: webhook, event: task}\n---\nHandle task webhook.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, ".factory/webhooks/task.yaml"), []byte("secretName: TEST_TASK_HOOK\ndeliveryIdHeader: X-Delivery-ID\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(work, "add", ".")
+	git(work, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "init")
+	git(work, "remote", "add", "origin", bare)
+	git(work, "push", "-q", "origin", "main")
+	return bare
+}
+
+func TestMultiFactoryServiceHTTP(t *testing.T) {
+	dir := t.TempDir()
+	gitRoot := filepath.Join(dir, "repos")
+	makeBareFactoryRepo(t, gitRoot, "org", "billing")
+	makeBareFactoryRepo(t, gitRoot, "org", "orders")
+
+	adminTok, appTok := storage.ID(), storage.ID()
+	ghSecret, taskSecret := storage.ID(), storage.ID()
+	t.Setenv("TEST_MF_ADMIN", adminTok)
+	t.Setenv("TEST_MF_APP", appTok)
+	t.Setenv("TEST_MF_GH_TOKEN", "ghp_multi_http_secret_12345")
+	t.Setenv("TEST_MF_GH_HOOK", ghSecret)
+	t.Setenv("TEST_TASK_HOOK", taskSecret)
+
+	var cfg runtime.Config
+	cfg.Service.Deployment = "mf-http"
+	cfg.Service.Multi = true
+	cfg.Service.Clients = map[string]runtime.Principal{
+		"admin": {Token: "TEST_MF_ADMIN", Permissions: []string{"read", "submit", "admin"}},
+		"app":   {Token: "TEST_MF_APP", Permissions: []string{"read", "submit"}},
+	}
+	cfg.Storage.State.Path = filepath.Join(dir, "state.db")
+	cfg.Storage.Artifacts.Path = filepath.Join(dir, "files")
+	cfg.Forges = map[string]runtime.ForgeConfig{
+		"github": {
+			Token:         "TEST_MF_GH_TOKEN",
+			WebhookSecret: "TEST_MF_GH_HOOK",
+			Allow:         []string{"org/*"},
+			GitURL:        "file://" + filepath.ToSlash(gitRoot),
+		},
+	}
+
+	h := runtime.NewHost(cfg)
+	if err := h.Provision(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+
+	h = runtime.NewHost(cfg)
+	defer h.Close()
+	if err := h.PrepareService(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	handler := HandlerHost(h)
+
+	req := func(tok, method, path, key, body string, code int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		if tok != "" {
+			r.Header.Set("Authorization", "Bearer "+tok)
+		}
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != code {
+			t.Fatalf("%s %s: %d expected %d: %s", method, path, w.Code, code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+
+	// Non-admin cannot register factories; HTTP must reject local path & PR refs.
+	req(appTok, "POST", "/v1/factories", "reg-0", `{"repository":"github/org/billing"}`, 403)
+	req(adminTok, "POST", "/v1/factories", "reg-path", `{"repository":"github/org/billing","path":"/tmp"}`, 400)
+	req(adminTok, "POST", "/v1/factories", "reg-pr", `{"repository":"github/org/billing","ref":"refs/pull/1/head"}`, 400)
+	// Admin registers billing and orders via HTTP, with idempotent replay.
+	regBody := `{"repository":"github/org/billing"}`
+	regResp := req(adminTok, "POST", "/v1/factories", "reg-1", regBody, 202)
+	if req(adminTok, "POST", "/v1/factories", "reg-1", regBody, 202) != regResp {
+		t.Fatal("factory registration replay mismatch")
+	}
+	req(adminTok, "POST", "/v1/factories", "reg-2", `{"repository":"github/org/orders"}`, 202)
+
+	// List & get factories.
+	list := req(appTok, "GET", "/v1/factories", "", "", 200)
+	if !strings.Contains(list, "github/org/billing") || !strings.Contains(list, "github/org/orders") {
+		t.Fatalf("missing factories in list: %s", list)
+	}
+	if !strings.Contains(req(appTok, "GET", "/v1/factories/billing", "", "", 200), `"plan"`) {
+		t.Fatal("missing plan in factory detail")
+	}
+
+	// Submit runs: omitting repository/factory fails in multi-factory mode.
+	req(appTok, "POST", "/v1/runs", "run-bad", `{"task":"No target"}`, 400)
+	rBilling := req(appTok, "POST", "/v1/runs", "run-1", `{"repository":"github/org/billing","task":"Fix invoice"}`, 202)
+	rOrders := req(appTok, "POST", "/v1/runs", "run-2", `{"factory":"orders","task":"Fix cart"}`, 202)
+	if !strings.Contains(rBilling, `"queued"`) || !strings.Contains(rOrders, `"queued"`) {
+		t.Fatalf("unexpected run receipts: %s / %s", rBilling, rOrders)
+	}
+	// Filter runs by repository and by factory.
+	filtered := req(appTok, "GET", "/v1/runs?repository=github/org/billing", "", "", 200)
+	if !strings.Contains(filtered, "github/org/billing") || strings.Contains(filtered, "github/org/orders") {
+		t.Fatalf("repository filter leaked runs: %s", filtered)
+	}
+	filteredFac := req(appTok, "GET", "/v1/runs?factory=orders", "", "", 200)
+	if !strings.Contains(filteredFac, "github/org/orders") || strings.Contains(filteredFac, "github/org/billing") {
+		t.Fatalf("factory filter leaked runs: %s", filteredFac)
+	}
+	req(appTok, "GET", "/v1/runs?repository=github/org/billing&factory=orders", "", "", 400)
+
+	// Per-factory webhook route: POST /webhooks/{factory}/{name}
+	whReq := httptest.NewRequest("POST", "/webhooks/billing/task", strings.NewReader(`{"task":"From Actions"}`))
+	whReq.Header.Set("Authorization", "Bearer "+taskSecret)
+	whReq.Header.Set("X-Delivery-ID", "act-1")
+	whRec := httptest.NewRecorder()
+	handler.ServeHTTP(whRec, whReq)
+	if whRec.Code != 202 || strings.TrimSpace(whRec.Body.String()) == "[]" {
+		t.Fatalf("per-factory webhook failed: %d %s", whRec.Code, whRec.Body.String())
+	}
+	// Single-factory /webhooks/{name} must NOT match in multi-factory mode.
+	oldWh := httptest.NewRequest("POST", "/webhooks/task", strings.NewReader(`{"task":"Legacy"}`))
+	oldWh.Header.Set("Authorization", "Bearer "+taskSecret)
+	oldRec := httptest.NewRecorder()
+	handler.ServeHTTP(oldRec, oldWh)
+	if oldRec.Code != 404 {
+		t.Fatalf("expected 404 on /webhooks/task in multi-factory mode, got %d", oldRec.Code)
+	}
+
+	// Org-level GitHub webhook: POST /webhooks/github
+	sign := func(body string) string {
+		mac := hmac.New(sha256.New, []byte(ghSecret))
+		mac.Write([]byte(body))
+		return fmt.Sprintf("sha256=%x", mac.Sum(nil))
+	}
+	ghCall := func(event, delivery, body, sig string, code int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/webhooks/github", strings.NewReader(body))
+		r.Header.Set("X-GitHub-Event", event)
+		r.Header.Set("X-GitHub-Delivery", delivery)
+		r.Header.Set("X-Hub-Signature-256", sig)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != code {
+			t.Fatalf("gh webhook %s: %d expected %d: %s", event, w.Code, code, w.Body.String())
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	// Bad signature rejected before JSON parse.
+	ghCall("issues", "gh-1", `not-json`, "sha256=bad", 401)
+	// Ping succeeds.
+	ghCall("ping", "gh-ping", `{}`, sign(`{}`), 200)
+	// Issue opened on registered org/orders dispatches a run!
+	issueBody := `{"action":"opened","repository":{"full_name":"org/orders"}}`
+	ids := ghCall("issues", "gh-del-1", issueBody, sign(issueBody), 202)
+	if ids == "[]" || !strings.HasPrefix(ids, `["`) {
+		t.Fatalf("expected run ID from GitHub org webhook, got %s", ids)
+	}
+	// Duplicate delivery deduplicated to [].
+	if dup := ghCall("issues", "gh-del-1", issueBody, sign(issueBody), 202); dup != "[]" {
+		t.Fatalf("expected [] for duplicate delivery, got %s", dup)
+	}
+	// Unregistered repo in same org fails closed with 202 [].
+	unregBody := `{"action":"opened","repository":{"full_name":"org/unregistered"}}`
+	if got := ghCall("issues", "gh-del-2", unregBody, sign(unregBody), 202); got != "[]" {
+		t.Fatalf("expected [] for unregistered repo, got %s", got)
+	}
+
+	// Resync & disable factory via admin API.
+	req(adminTok, "POST", "/v1/factories/orders/sync", "sync-1", `{}`, 202)
+	req(adminTok, "DELETE", "/v1/factories/orders", "del-bad", `{"extra":true}`, 400)
+	req(adminTok, "DELETE", "/v1/factories/orders", "del-1", "", 202)
+	req(adminTok, "POST", "/v1/factories/orders/sync", "sync-disabled", `{}`, 409)
+	req(appTok, "POST", "/v1/runs", "run-disabled", `{"factory":"orders","task":"Should 404"}`, 404)
 }

@@ -25,6 +25,7 @@ type Principal struct {
 type Service struct {
 	Deployment, Revision string
 	Replaceable          bool
+	Multi                bool
 	Clients              map[string]Principal
 	GateHours            int `yaml:"gateHours"`
 }
@@ -36,11 +37,20 @@ type PublishPolicy struct {
 }
 type ForgeConfig struct {
 	Token         string        `yaml:"token"`
+	WebhookSecret string        `yaml:"webhookSecret"`
+	AutoSync      bool          `yaml:"autoSync"`
 	Allow         []string      `yaml:"allow"`
 	BaseURL       string        `yaml:"baseUrl"`
 	GitURL        string        `yaml:"gitUrl"`
 	DefaultBranch string        `yaml:"defaultBranch"`
 	Publish       PublishPolicy `yaml:"publish"`
+}
+type FactoryTarget struct {
+	Repository string `yaml:"repository" json:"repository"`
+	Factory    string `yaml:"factory" json:"factory,omitempty"`
+	Ref        string `yaml:"ref" json:"ref,omitempty"`
+	Subdir     string `yaml:"subdir" json:"subdir,omitempty"`
+	Path       string `yaml:"path" json:"-"`
 }
 type Config struct {
 	Service                            Service
@@ -49,12 +59,18 @@ type Config struct {
 	Trusted                            bool
 	Agents                             map[string]struct{ Command, Credential string }
 	Forges                             map[string]ForgeConfig `yaml:"forges"`
+	Factories                          []FactoryTarget        `yaml:"factories"`
 	Storage                            struct{ State, Artifacts storage.Config }
 	Secrets                            []string
 }
+
+func (c Config) IsMulti() bool { return c.Service.Multi || len(c.Factories) > 0 }
+
 type Runtime struct {
 	source     string
 	factoryDir string
+	scope      string
+	boundRepo  plugin.RepoSpec
 	mu         sync.Mutex
 	Factory    *f.Factory
 	Config     Config
@@ -99,10 +115,13 @@ func New(dir string, cfg Config) (*Runtime, error) {
 	if e != nil {
 		return nil, e
 	}
-	if cfg.Storage.State.Path == "" {
+	return NewFactory(fac, dir, cfg), nil
+}
+func NewFactory(fac *f.Factory, dir string, cfg Config) *Runtime {
+	if cfg.Storage.State.Path == "" && dir != "" {
 		cfg.Storage.State.Path = filepath.Join(dir, ".ofr/runtime.db")
 	}
-	if cfg.Storage.Artifacts.Path == "" {
+	if cfg.Storage.Artifacts.Path == "" && dir != "" {
 		cfg.Storage.Artifacts.Path = filepath.Join(dir, ".ofr/artifacts")
 	}
 	if cfg.Storage.State.Type == "memory" && cfg.Storage.Artifacts.Type == "" {
@@ -110,7 +129,7 @@ func New(dir string, cfg Config) (*Runtime, error) {
 	}
 	rt := &Runtime{factoryDir: dir, Factory: fac, Config: cfg, Agents: map[string]plugin.Agent{}, Forges: map[string]plugin.Forge{}, Secrets: Environment{}}
 	rt.Check()
-	return rt, nil
+	return rt
 }
 func (rt *Runtime) Open(init bool) error {
 	rt.mu.Lock()
@@ -170,6 +189,9 @@ func (rt *Runtime) Check() Plan {
 	default:
 		block("unknown artifact store")
 	}
+	if err := checkWorkerSecrets(rt.Config); err != nil {
+		block(err.Error())
+	}
 	if err := rt.selectSource(&p); err != nil {
 		block(err.Error())
 	}
@@ -210,9 +232,10 @@ func (rt *Runtime) Check() Plan {
 	if p.Source == "forge" && art.Type == "memory" {
 		block("forge source requires persistent artifact storage")
 	}
-	// Paths and storage credentials may differ across otherwise identical job hosts.
+	// Paths, storage credentials and multi-factory lists may differ across hosts.
 	execution := rt.Config
 	execution.Repository = ""
+	execution.Factories = nil
 	execution.Storage.State = storage.Config{}
 	execution.Storage.Artifacts = storage.Config{}
 	b, _ := json.Marshal([]any{fac.Digest, p.Revision, execution, p.Workers})

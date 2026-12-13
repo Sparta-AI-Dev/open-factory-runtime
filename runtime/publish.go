@@ -147,10 +147,7 @@ func (rt *Runtime) PublishRun(ctx context.Context, r *storage.Run, opts PublishO
 		body = defaultBody(r)
 	}
 	pub, err := fg.Publish(ctx, plugin.PublishRequest{
-		Repository:   r.Repository,
-		Forge:        repo.Forge,
-		Owner:        repo.Owner,
-		Name:         repo.Name,
+		Repo:         repo,
 		BaseRef:      baseRef,
 		BaseRevision: r.Revision,
 		HeadBranch:   headBranch,
