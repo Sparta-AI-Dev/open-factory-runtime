@@ -3,9 +3,11 @@
 [![Open Factory Spec v0.1](https://img.shields.io/badge/OFS-v0.1-blue)](spec/upstream/SPEC.md)
 [![Status: Experimental](https://img.shields.io/badge/status-Experimental-orange)](docs/compatibility.md)
 
-Open Factory Runtime (OFR) runs a team of coding agents from a workflow you keep in your repository. Give the team a task, let an architect propose a plan, pause for a human decision, then have an engineer prepare a patch. OFR records each handoff so you can inspect the result.
+Open Factory Runtime (OFR) is a **self-hosted control plane for coding agents**. It lets platform teams build workflows defined by the [Open Factory Spec (OFS)](spec/upstream/SPEC.md) into their own developer portals, web applications and CI pipelines. Your team controls where workers run, where run history and artifacts live, and who can approve work.
 
-OFR is an independent Go implementation maintained by [Sparta](https://www.sparta.dev). It supports [part of Open Factory Spec v0.1](docs/compatibility.md). The CLI and HTTP service share one interpreter. No workflow server or Python installation is required.
+For example, a developer requests a change through your portal. Your backend calls OFR’s [private HTTP API](docs/api.md). OFR follows the workflow in your repository, asks an architect agent for a plan, waits for a reviewer’s approval, then sends an engineer agent to prepare a patch. OFR records each handoff and decision so your team can audit the run.
+
+The same Go executable runs a task locally or serves your application over HTTP. Both modes use one workflow interpreter and support [part of OFS v0.1](docs/compatibility.md). OFR is an independent implementation maintained by [Sparta](https://www.sparta.dev).
 
 [Glossary](docs/glossary.md) · [FAQ](docs/faq.md) · [CLI](docs/cli.md) · [HTTP API](docs/api.md) · [Examples](examples/README.md)
 

@@ -26,6 +26,10 @@ OFR selects the worker and prepares the prompt. A harness adapter can start a co
 
 [Claude Code can use Bedrock](https://code.claude.com/docs/en/amazon-bedrock) for model access with appropriate configuration. [AgentCore](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-service-contract.html) can host a worker application. Choosing AgentCore does not automatically configure the worker’s model access. The bundled adapters expose a limited credential set.
 
+## Why can a coding CLI work locally and fail in a service Docker worker?
+
+`ofr start` launches Docker workers with `--network=none`. The worker cannot reach a remote model API even with a valid key. Standalone Docker execution can have network access when the factory permits it. Run `ofr plan --config service.yaml` to see the service warning. For now, use an offline worker or evaluate the [experimental AgentCore adapter](architecture.md#agentcore-pilot) with a separately configured model connection.
+
 ## Can AWS spin up a sandbox? Does each agent need one?
 
 Yes. A managed execution session or a [Fargate task](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/standalone-tasks.html) can provide disposable compute. OFR includes an experimental AgentCore integration. Fargate can host an externally launched job. Azure and Google storage examples demonstrate persistence only.

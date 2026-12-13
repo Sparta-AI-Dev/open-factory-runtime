@@ -41,3 +41,18 @@ func TestOverrides(t *testing.T) {
 		t.Fatal(a)
 	}
 }
+
+func TestStageContextMustBeProse(t *testing.T) {
+	for _, field := range []string{"inputs: [change]", "outputs: {file: patch}"} {
+		root := t.TempDir()
+
+		// Validate the stage field before cross-resource checks.
+		data := "schemaVersion: '0.1'\nname: demo\nrepositories: []\nworkerDefaults: {harness: {type: mock, model: ''}}\nblueprint: {worker: foreman, start: {to: design}, stages: {design: {worker: foreman, prompt: test, " + field + ", to: end}}}\n"
+		if err := os.WriteFile(filepath.Join(root, "factory.yaml"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "OFR100") || !strings.Contains(err.Error(), strings.Split(field, ":")[0]) {
+			t.Fatalf("%s: %v", field, err)
+		}
+	}
+}

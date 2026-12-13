@@ -2,15 +2,22 @@
 
 Pinned [specification](../spec/upstream/SPEC.md) and nine schemas from `a2e08ab586c0c962b19a74cec89781c8bd6f88fa`. Update together with provenance and rerun the example suite.
 
-| Feature | Current execution profile |
-|---|---|
-| Validation | Offline JSON Schema plus cross-resource, worker, gate, graph, trigger and evaluation checks. This is partial conformance. |
-| Workers | One foreman, named direct tasks, blueprint stages, worker skill precedence and inherited model or harness settings. Single operator-bound checkout. No free-form sibling spawning. |
-| Blueprints | Nested scopes, directed transitions, ordered gates with optional worker-evaluated conditions, explicit human decisions and bounded loops. Conditional edges ask the scope worker to select a declared target unless a gate matches exactly. CLI sessions use reconstructed transcript context. Native session continuity and independent child run IDs are pending. |
-| Intake | Top-level exact JSON filters combined with AND. Webhook provider uses the resource name as event. Bearer, token query parameter and GitHub SHA-256 signatures. Five-field UTC cron and standard descriptors. No missed-tick backfill. |
-| Runners | Trusted standalone processes, Docker and an experimental AgentCore adapter. Service Docker workers use offline networking. Empty network policy uses Docker offline mode. Custom egress, setup commands, hardware requirements and MCP bindings are unsupported. |
-| Evaluation | Scorer and benchmark files are validated only. No quality decision, publication or release is implied. |
-| Extensions | Unknown x- fields contribute to the digest but do not grant new capabilities. |
+## Validation and execution by OFS section
+
+This table describes the experimental profile. The [pinned specification](../spec/upstream/SPEC.md) defines the requirements. A valid resource can still need capabilities outside this runtime.
+
+| OFS section | What OFR checks | What OFR executes and where it stops |
+|---|---|---|
+| §§1–3 Files and identity | Offline schema, path, YAML and resource reference checks. | Unknown `x-` fields affect the digest and grant no capabilities. |
+| §4 Inheritance and skills | Resolves worker defaults and overrides. Discovers nested `SKILL.md` files and rejects duplicate skill names within one scope. | A worker skill overrides a shared skill with the same containing directory name. Selected skill text goes into the prompt. Harness-native, on-demand loading is pending. |
+| §5.1 Factory | Checks repository references and forge ambiguity. | One operator-bound checkout. No deferred fetching, selective multi-repository checkout or forge publication. |
+| §5.2 Workers | Checks the foreman, runner references and `spawnableBy` names. A blueprint forbids `spawnableBy`. | Named workers and inherited harnesses. No dynamic sibling spawning. Reasoning levels and MCP bindings are unsupported. |
+| §5.3 Blueprints | Checks scope, worker references, reachability and gate order. Stage [inputs and outputs](../spec/upstream/schemas/factory.schema.json#L371) must be prose strings. | Nested stages, ordered gates, exact answer routing and bounded loops. Other conditions require a worker to return a declared choice. Workers receive reconstructed transcript context. Shared inline sessions and separate child runs with scoped context are pending. |
+| §5.4 Automations | Checks targets, triggers and cron expressions. | Top-level exact JSON filters combined with AND. Five-field UTC cron and standard descriptors. No missed-tick backfill. |
+| §5.5 Runners | Checks platform definitions and binding compatibility. | Trusted standalone processes, Docker and experimental AgentCore. Service Docker workers are offline. Custom egress, setup commands and hardware requirements are unsupported. |
+| §5.6 Webhooks | Checks delivery header restrictions and authentication configuration. | Resource name selects the event. Bearer, query token and GitHub SHA-256 signatures are supported. |
+| §5.7 Scorers | Validates scorer files and references. | No grading or automatic sampling. |
+| §5.8 Benchmarks | Validates suites, tasks and references. | No matrix execution or comparison reports. |
 
 Use `validate` to check syntax and invariants and `plan` to see detected execution blockers. A passing plan cannot guarantee provider authentication, container contents, network access or model availability. It does not contact a provider.
 

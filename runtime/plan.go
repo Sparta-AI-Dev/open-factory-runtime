@@ -56,6 +56,7 @@ type Plan struct {
 	Factory, Digest, Revision string
 	Image                     string `json:",omitempty"`
 	Workers                   map[string]string
+	Warnings                  []string `json:",omitempty"`
 	Blocked                   []string
 }
 
@@ -117,6 +118,9 @@ func (rt *Runtime) Close() {
 func (rt *Runtime) Check() Plan {
 	fac := rt.Factory
 	p := Plan{Factory: fac.Name, Image: rt.Config.Image, Workers: map[string]string{}}
+	if rt.Config.Service.Deployment != "" && rt.Config.Image != "" {
+		p.Warnings = append(p.Warnings, "Service Docker workers have no network access. Agents requiring remote model APIs cannot run in this configuration.")
+	}
 	block := func(e string) { p.Blocked = append(p.Blocked, e) }
 	if _, e := exec.LookPath("git"); e != nil {
 		block("Git required")

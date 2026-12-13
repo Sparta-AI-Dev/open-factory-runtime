@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -113,18 +114,13 @@ func Load(dir string) (*Factory, error) {
 			(*p.dst)[id] = d
 		}
 	}
-	for _, pattern := range []string{"skills/*/SKILL.md", "workers/*/skills/*/SKILL.md"} {
-		paths, err := fs.Glob(root.FS(), pattern)
-		if err != nil {
+	skillRoots := []string{"skills"}
+	for _, worker := range Keys(f.Workers) {
+		skillRoots = append(skillRoots, "workers/"+worker+"/skills")
+	}
+	for _, dir := range skillRoots {
+		if err := f.loadSkills(root.FS(), dir, read); err != nil {
 			return nil, err
-		}
-		for _, path := range paths {
-			rel := path
-			b, err := read(rel)
-			if err != nil {
-				return nil, err
-			}
-			f.Skills[filepath.ToSlash(rel)] = string(b)
 		}
 	}
 	if e = f.check(); e != nil {
@@ -143,6 +139,42 @@ func Load(dir string) (*Factory, error) {
 	f.Digest = fmt.Sprintf("%x", hash.Sum(nil))
 	return f, nil
 }
+
+// Grouping directories do not change a skill's name. Reject ambiguous
+// definitions in one scope, but allow workers to override shared skills.
+func (f *Factory) loadSkills(tree fs.FS, dir string, read func(string) ([]byte, error)) error {
+	names := map[string]string{}
+	return fs.WalkDir(tree, dir, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if file == dir && os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("unsafe resource %s", file)
+		}
+		if d.IsDir() || d.Name() != "SKILL.md" {
+			return nil
+		}
+		parent := path.Dir(file)
+		if parent == dir {
+			return fmt.Errorf("skill requires a named directory: %s", file)
+		}
+		name := path.Base(parent)
+		if prior := names[name]; prior != "" {
+			return fmt.Errorf("duplicate skill %q in %s and %s", name, prior, file)
+		}
+		names[name] = file
+		data, err := read(file)
+		if err != nil {
+			return err
+		}
+		f.Skills[dir+"/"+name+"/SKILL.md"] = string(data)
+		return nil
+	})
+}
+
 func Keys[T any](m map[string]T) []string {
 	var a []string
 	for k := range m {
