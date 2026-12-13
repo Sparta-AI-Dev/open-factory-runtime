@@ -57,14 +57,6 @@ func (w workspace) patch(ctx context.Context) ([]byte, error) {
 	}
 	return w.git(ctx, "diff", "--cached", "--binary", "--no-ext-diff")
 }
-func revision(repo string) (string, error) {
-	if repo == "" {
-		return "", nil
-	}
-	b, e := exec.Command("git", "-C", repo, "rev-parse", "--verify", "HEAD^{commit}").Output()
-	return strings.TrimSpace(string(b)), e
-}
-
 func (rt *Runtime) prepareSource(ctx context.Context, create bool) error {
 	rev := rt.Plan.Revision
 	if rev == "" {
@@ -76,7 +68,7 @@ func (rt *Runtime) prepareSource(ctx context.Context, create bool) error {
 	db := rt.Store.DB
 	e := db.QueryRow("SELECT ref FROM ofr_sources WHERE revision=$1", rev).Scan(&rt.source)
 	if create && errors.Is(e, sql.ErrNoRows) {
-		if rt.Config.Repository == "" {
+		if rt.Plan.Checkout == "" {
 			return errors.New("source provisioning needs a checkout")
 		}
 		base, err := os.MkdirTemp("", "ofr-source-")
@@ -84,7 +76,7 @@ func (rt *Runtime) prepareSource(ctx context.Context, create bool) error {
 			return err
 		}
 		defer os.RemoveAll(base)
-		w, err := checkout(ctx, base, rt.Config.Repository, rev)
+		w, err := checkout(ctx, base, rt.Plan.Checkout, rev)
 		if err != nil {
 			return err
 		}
@@ -125,7 +117,7 @@ func apply(ctx context.Context, w workspace, patch []byte) error {
 	return e
 }
 func (rt *Runtime) restore(ctx context.Context, r *storage.Run, base string) (workspace, error) {
-	repo := rt.Config.Repository
+	repo := rt.Plan.Checkout
 	if r.SourceRef != "" {
 		repo = ""
 	}

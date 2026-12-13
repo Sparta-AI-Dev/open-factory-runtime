@@ -25,7 +25,7 @@ func (rt *Runtime) ServiceCheck() error {
 	if strings.TrimSpace(s.Deployment) == "" || c.Trusted || c.Storage.State.Type == "memory" || c.Storage.Artifacts.Type == "memory" {
 		return errors.New("service requires deployment identity, persistent storage and isolated workers")
 	}
-	if s.Replaceable && (c.Storage.State.Type != "postgres" || c.Storage.Artifacts.Type != "s3" || c.Repository != "" && s.Revision == "") {
+	if s.Replaceable && (c.Storage.State.Type != "postgres" || c.Storage.Artifacts.Type != "s3" || rt.Plan.Checkout != "" && s.Revision == "") {
 		return errors.New("replaceable service requires PostgreSQL, S3 and an explicit revision when using a repository")
 	}
 	if c.Storage.Artifacts.Type == "azure-blob" || c.Storage.Artifacts.Type == "gcs" {

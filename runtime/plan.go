@@ -38,15 +38,16 @@ type Config struct {
 	Secrets                            []string
 }
 type Runtime struct {
-	source    string
-	mu        sync.Mutex
-	Factory   *f.Factory
-	Config    Config
-	Store     *storage.Store
-	Plan      Plan
-	Agents    map[string]plugin.Agent
-	Artifacts plugin.ArtifactStore
-	Secrets   plugin.Secrets
+	source     string
+	factoryDir string
+	mu         sync.Mutex
+	Factory    *f.Factory
+	Config     Config
+	Store      *storage.Store
+	Plan       Plan
+	Agents     map[string]plugin.Agent
+	Artifacts  plugin.ArtifactStore
+	Secrets    plugin.Secrets
 }
 type Environment struct{}
 
@@ -54,6 +55,9 @@ func (Environment) Lookup(name string) (string, bool) { return os.LookupEnv(name
 
 type Plan struct {
 	Factory, Digest, Revision string
+	Source                    string
+	Checkout                  string `json:",omitempty"`
+	Repository                string `json:",omitempty"`
 	Image                     string `json:",omitempty"`
 	Workers                   map[string]string
 	Warnings                  []string `json:",omitempty"`
@@ -86,7 +90,7 @@ func New(dir string, cfg Config) (*Runtime, error) {
 	if cfg.Storage.State.Type == "memory" && cfg.Storage.Artifacts.Type == "" {
 		cfg.Storage.Artifacts.Type = "memory"
 	}
-	rt := &Runtime{Factory: fac, Config: cfg, Agents: map[string]plugin.Agent{}, Secrets: Environment{}}
+	rt := &Runtime{factoryDir: dir, Factory: fac, Config: cfg, Agents: map[string]plugin.Agent{}, Secrets: Environment{}}
 	rt.Check()
 	return rt, nil
 }
@@ -148,20 +152,8 @@ func (rt *Runtime) Check() Plan {
 	default:
 		block("unknown artifact store")
 	}
-	rev, e := revision(rt.Config.Repository)
-	if e != nil {
-		block("cannot resolve repository HEAD")
-	}
-	if pin := rt.Config.Service.Revision; pin != "" {
-		if rev != "" && rev != pin {
-			block("configured revision differs from repository")
-		}
-		rev = pin
-	}
-	p.Revision = rev
-	repos := f.List(fac.Root["repositories"])
-	if len(repos) > 1 || len(repos) == 1 && rev == "" {
-		block("bind one local checkout with --repo")
+	if err := rt.selectSource(&p); err != nil {
+		block(err.Error())
 	}
 	if fac.Root["cloudProviders"] != nil || fac.Root["integrations"] != nil {
 		block("unavailable cloud or integration bindings")
@@ -202,7 +194,7 @@ func (rt *Runtime) Check() Plan {
 	execution.Repository = ""
 	execution.Storage.State = storage.Config{}
 	execution.Storage.Artifacts = storage.Config{}
-	b, _ := json.Marshal([]any{fac.Digest, rev, execution, p.Workers})
+	b, _ := json.Marshal([]any{fac.Digest, p.Revision, execution, p.Workers})
 	p.Digest = fmt.Sprintf("sha256:%x", sha256.Sum256(b))
 	rt.Plan = p
 	return p
