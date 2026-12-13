@@ -5,6 +5,7 @@ For a request like “Add CSV export,” the **factory** describes who should wo
 | Term | Meaning in OFR |
 |---|---|
 | Software factory | A team of workers and the workflow they follow to produce software. |
+| Factory as Code | Declaring the factory in version-controlled files so a team can review, reproduce and run it across environments. |
 | Open Factory Spec (OFS) | The portable file format for the factory. See the [pinned specification](../spec/upstream/SPEC.md). |
 | Factory definition | The files under a factory root, usually `.factory/`, including `factory.yaml` and worker instructions. |
 | Blueprint | A workflow with a start, named stages, ordered transitions and an end. A stage can contain another scope. |

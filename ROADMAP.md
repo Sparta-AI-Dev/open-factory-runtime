@@ -1,6 +1,14 @@
 # Roadmap
 
-Keep one Go interpreter for the standalone CLI and private service. Prioritize teams running OFR behind their own applications. Track implemented behavior in the [OFS compatibility matrix](docs/compatibility.md).
+The goal is **Factory as Code**. Operators configure access and infrastructure once per environment. Factory authors change the team, workflow and repository declarations in Git. Keep one Go interpreter for the standalone CLI and private service. Track implemented behavior in the [OFS compatibility matrix](docs/compatibility.md).
+
+## First milestone for repository selection
+
+1. Verify an explicitly supplied checkout against the declared forge, owner and repository. For a single declared repository, reuse the checkout containing `.factory/` only when its identity matches. Show the selected source and commit in `ofr plan`.
+2. Let operators authorize a forge and repository scope once. Resolve a declared repository to an immutable commit at submission. Reject unauthorized sources before dispatch. Keep the source identity and verified snapshot with the run.
+3. Load the saved definition and source for continuations while enforcing current access policy. Prove that a new submission can use commit B while a waiting run finishes on commit A with its original approval intact.
+
+Apply the same separation to worker selection. Let the factory choose among approved images and harnesses without requiring operators to repeat each worker declaration.
 
 ## Next release priorities
 

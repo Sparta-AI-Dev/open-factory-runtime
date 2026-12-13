@@ -1,5 +1,27 @@
 # Frequently asked questions
 
+## How does OFR know which repository to work on?
+
+OFR reads the factory definition and the source checkout separately. For example, from the root of a Git project with a committed revision, run `ofr plan -f .factory --repo .`. Check `Revision` against `git rev-parse HEAD`. Workers get a temporary copy of the commit. Uncommitted edits are excluded.
+
+| Declaration in `factory.yaml` | Current behavior |
+|---|---|
+| `repositories: []` | Work starts in an empty Git workspace unless you supply a checkout. |
+| One repository | Supply a checkout with `--repo PATH` or `repository: PATH`, or use a provisioned service revision. OFR does not compare the remote URL with the declaration. |
+| Multiple repositories | Planning stops. OFR cannot yet assemble multiple or deferred checkouts. |
+
+The [OFS repository declaration](../spec/upstream/schemas/factory.schema.json#L38) describes the intended source. OFR validates repository references, but does not clone from a forge, select a pull request based on a webhook, or publish a patch as a pull request. Verify the checkout before running a worker.
+
+## What can I configure once, and what changes between runs?
+
+For standalone work, save trusted settings in `~/.ofr/config.yaml` or select a file with `--config`. A new invocation reads the factory and resolves the configured checkout’s current commit. Use `--repo .` when the project changes with your working directory.
+
+For a service, configure storage, clients, secret references and worker infrastructure in the deployment file. The application can then submit many tasks without sending any of those settings. The current controller serves one loaded factory and one source revision at a time.
+
+With a checkout configured, `ofr storage init --config service.yaml` saves a source snapshot. A single-host service can derive the revision from local `HEAD`. A replaceable service using a checkout requires an explicit `service.revision`. Once provisioned, a service can use the pinned revision without the original checkout.
+
+To advance the source, provision the new commit and restart the service. To change only the factory definition, reload it by restarting the service. Finish pending work first where possible. A changed plan can block queued work or prevent an existing approval from resuming. See [recovery](architecture.md#recovery).
+
 ## Is OFR a web server like Tomcat or Express?
 
 In service mode, yes, OFR listens on an HTTP port. Its specific job is executing factory workflows. Tomcat hosts Java web applications and Express handles routes in a Node application. Your application can keep its existing server and call OFR privately. You can also run OFR from a terminal without an HTTP listener.

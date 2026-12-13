@@ -3,13 +3,25 @@
 [![Open Factory Spec v0.1](https://img.shields.io/badge/OFS-v0.1-blue)](spec/upstream/SPEC.md)
 [![Status: Experimental](https://img.shields.io/badge/status-Experimental-orange)](docs/compatibility.md)
 
-Open Factory Runtime (OFR) is a **self-hosted control plane for coding agents**. It lets platform teams build workflows defined by the [Open Factory Spec (OFS)](spec/upstream/SPEC.md) into their own developer portals, web applications and CI pipelines. Your team controls where workers run, where run history and artifacts live, and who can approve work.
+Open Factory Runtime (OFR) self-hosted control plane for bringing **Factory as Code** to coding agents. Declare your workers, instructions, repositories, workflows, approvals and triggers in version-controlled files using the [Open Factory Spec (OFS)](spec/upstream/SPEC.md). OFR reads those files and coordinates the work, locally or as a self-hosted service behind your application.
 
 For example, a developer requests a change through your portal. Your backend calls OFR’s [private HTTP API](docs/api.md). OFR follows the workflow in your repository, asks an architect agent for a plan, waits for a reviewer’s approval, then sends an engineer agent to prepare a patch. OFR records each handoff and decision so your team can audit the run.
 
 The same Go executable runs a task locally or serves your application over HTTP. Both modes use one workflow interpreter and support [part of OFS v0.1](docs/compatibility.md). OFR is an independent implementation maintained by [Sparta](https://www.sparta.dev).
 
 [Glossary](docs/glossary.md) · [FAQ](docs/faq.md) · [CLI](docs/cli.md) · [HTTP API](docs/api.md) · [Examples](examples/README.md)
+
+## What do I configure?
+
+The goal is to configure each environment once and change the factory through code review. Today, OFR handles workflow changes this way, but operators still have to connect the factory to source code and compatible workers.
+
+| Who                 | What they supply                                                             |
+| ------------------- | ---------------------------------------------------------------------------- |
+| Platform team       | Storage, credentials, access rules and a worker environment.                 |
+| Factory authors     | `.factory/factory.yaml`, worker instructions, skills and automations in Git. |
+| Application or user | A task or event, then any requested approvals.                               |
+
+**Which code will the agents edit?** `-f` selects the factory definition. For a standalone run, `--repo .` selects the current Git checkout’s committed `HEAD`. OFR supports one checkout and does not yet fetch or verify it against the declared repository owner and name. A service uses a provisioned source snapshot. [How repository selection works](docs/faq.md#how-does-ofr-know-which-repository-to-work-on)
 
 ## Try a task locally
 
