@@ -8,9 +8,9 @@ Use loopback for local development and a private TLS proxy for remote clients. K
 
 | Operation | Permission | Request |
 |---|---|---|
-| POST /v1/runs | submit | `{"task":"Plan CSV export"}` with optional `"ref"` for forge sources. |
+| POST /v1/runs | submit | `{"task":"Plan CSV export"}` with optional `"ref"` for a single non-deferred forge repository. |
 | GET /v1/runs | read | Optional `?limit=25&after=ID`. Use the returned `next` cursor until empty. Maximum 100. |
-| GET /v1/runs/{id} | read | Returns status, stage, version, artifacts, any pending gate, and repository/publication metadata. |
+| GET /v1/runs/{id} | read | Returns status, stage, version, artifacts, any pending gate, and repository/publication metadata. For multi-repository runs, `repositories` maps each fetched repository ID to its pinned commit. |
 | GET /v1/runs/{id}/artifacts/{index} | read | Follow the supplied href to retrieve verified bytes. |
 | POST /v1/runs/{id}/gates/{gate}/decisions | approve | Send version, digest and answer. Use the gate occurrence ID. |
 | POST /v1/runs/{id}/cancel | cancel | `{"version":3}` using the current version. |

@@ -7,6 +7,21 @@ import (
 	"strings"
 )
 
+// RepositoryForge resolves the single-forge shorthand used by OFS declarations.
+func (f *Factory) RepositoryForge(repo Map) string {
+	forge := Str(repo["codeForge"])
+	if enabled := List(f.Root["codeForges"]); forge == "" && len(enabled) == 1 {
+		return Str(enabled[0])
+	}
+	return forge
+}
+
+// MatchesRepository also accepts an unqualified reference when the factory
+// has validated that its owner and name are unambiguous.
+func MatchesRepository(ref Map, forge, owner, name string) bool {
+	return ref["owner"] == owner && ref["name"] == name && (ref["codeForge"] == nil || ref["codeForge"] == forge)
+}
+
 func (f *Factory) check() error {
 	bp := Obj(f.Root["blueprint"])
 	for n, w := range f.Workers {
@@ -51,8 +66,8 @@ func (f *Factory) check() error {
 			for _, ref := range List(d.Data["requiredRepos"]) {
 				matches := 0
 				for _, repo := range List(f.Root["repositories"]) {
-					a, b := Obj(ref), Obj(repo)
-					if a["name"] == b["name"] && a["owner"] == b["owner"] && (a["codeForge"] == nil || a["codeForge"] == b["codeForge"]) {
+					b := Obj(repo)
+					if MatchesRepository(Obj(ref), f.RepositoryForge(b), Str(b["owner"]), Str(b["name"])) {
 						matches++
 					}
 				}

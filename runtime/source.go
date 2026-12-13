@@ -40,24 +40,29 @@ func localBranch(repo string) string {
 	return strings.TrimSpace(b)
 }
 
-func declaredRepo(root f.Map) (plugin.RepoSpec, error) {
-	repos := f.List(root["repositories"])
-	if len(repos) == 0 {
-		return plugin.RepoSpec{}, nil
+func (rt *Runtime) declarations() ([]RepositoryPlan, error) {
+	var plans []RepositoryPlan
+	enabled := f.List(rt.Factory.Root["codeForges"])
+
+	for _, v := range f.List(rt.Factory.Root["repositories"]) {
+		repo := f.Obj(v)
+		forge := rt.Factory.RepositoryForge(repo)
+		if forge == "" || len(enabled) > 0 && !slices.Contains(enabled, any(forge)) {
+			return nil, errors.New("declare an enabled codeForge for the repository")
+		}
+		spec := plugin.RepoSpec{Forge: forge, Owner: f.Str(repo["owner"]), Name: f.Str(repo["name"])}
+		id := spec.ID()
+		key := strings.ToLower(id)
+		for _, existing := range plans {
+			other := strings.ToLower(existing.Repository)
+			if strings.HasPrefix(key+"/", other+"/") || strings.HasPrefix(other+"/", key+"/") {
+				return nil, fmt.Errorf("overlapping repository paths %s and %s", id, other)
+			}
+		}
+
+		plans = append(plans, RepositoryPlan{spec: spec, Repository: id, Deferred: repo["deferred"] == true})
 	}
-	if len(repos) > 1 {
-		return plugin.RepoSpec{}, errors.New("multiple repositories are unsupported")
-	}
-	repo := f.Obj(repos[0])
-	enabledForges := f.List(root["codeForges"])
-	forge := f.Str(repo["codeForge"])
-	if forge == "" && len(enabledForges) == 1 {
-		forge = f.Str(enabledForges[0])
-	}
-	if forge == "" || len(enabledForges) > 0 && !slices.Contains(enabledForges, any(forge)) {
-		return plugin.RepoSpec{}, errors.New("declare an enabled codeForge for the repository")
-	}
-	return plugin.RepoSpec{Forge: forge, Owner: f.Str(repo["owner"]), Name: f.Str(repo["name"])}, nil
+	return plans, nil
 }
 
 func branchPrefix(p PublishPolicy) (string, error) {
@@ -128,11 +133,30 @@ func (rt *Runtime) authorizedForge(repo plugin.RepoSpec, publish bool) (plugin.F
 }
 
 func (rt *Runtime) selectSource(p *Plan) error {
-	repo, err := declaredRepo(rt.Factory.Root)
+	repos, err := rt.declarations()
 	if err != nil {
 		return err
 	}
 	dir, pin := rt.Config.Repository, rt.Config.Service.Revision
+	var repo plugin.RepoSpec
+	if len(repos) > 1 || len(repos) == 1 && repos[0].Deferred {
+		if dir != "" || pin != "" {
+			return errors.New("multiple or deferred repositories require forge access, omit --repo and service.revision")
+		}
+		p.Source, p.Repositories = "forge", repos
+		for _, entry := range repos {
+			if strings.ContainsAny(entry.spec.Forge+entry.spec.Name, "/") || !validWorkspacePath(entry.Repository) {
+				return fmt.Errorf("invalid repository path %q", entry.Repository)
+			}
+			if _, _, err := rt.authorizedForge(entry.spec, false); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(repos) == 1 {
+		repo = repos[0].spec
+	}
 	fc, configured := rt.Config.Forges[repo.Forge]
 	if repo.Forge != "" {
 		p.repo = repo
@@ -188,23 +212,53 @@ func selectCheckout(p *Plan, dir, mode string, repo plugin.RepoSpec) error {
 	return nil
 }
 
-func (rt *Runtime) fetchSource(ctx context.Context, r *storage.Run, ref string) error {
-	repo := rt.Plan.repo
+func (rt *Runtime) fetchSource(ctx context.Context, repo plugin.RepoSpec) (storage.Source, string, error) {
+	var src storage.Source
 	fg, _, err := rt.authorizedForge(repo, false)
 	if err != nil {
-		return err
+		return src, "", err
 	}
-	repo.Ref = ref
 	snap, err := fg.Fetch(ctx, repo)
 	if err != nil {
-		return fmt.Errorf("fetch repository: %w", err)
+		return src, "", fmt.Errorf("fetch %s: %w", repo.ID(), err)
 	}
-	if snap.Repository != r.Repository {
-		return errors.New("forge returned a different repository")
+	if snap.Repository != repo.ID() {
+		return src, "", errors.New("forge returned a different repository")
 	}
-	r.Revision, r.BaseRef = snap.Revision, snap.Ref
-	r.SourceRef, err = rt.saveSource(ctx, snap.Revision, snap.Pack)
-	return err
+	src.Revision = snap.Revision
+	src.Ref, err = rt.saveSource(ctx, snap.Revision, snap.Pack)
+	return src, snap.Ref, err
+}
+
+// A deferred repository joins the shared workspace when a worker first requests it.
+func (rt *Runtime) prepareRepos(ctx context.Context, r *storage.Run, worker string) error {
+	if len(rt.Plan.Repositories) == 0 {
+		return nil
+	}
+	if r.Sources == nil {
+		r.Sources = map[string]storage.Source{}
+	}
+	required := func(spec plugin.RepoSpec) bool {
+		for _, doc := range []f.Doc{rt.Factory.Workers[worker], rt.Factory.Automations[r.Automation]} {
+			for _, v := range f.List(doc.Data["requiredRepos"]) {
+				if f.MatchesRepository(f.Obj(v), spec.Forge, spec.Owner, spec.Name) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, entry := range rt.Plan.Repositories {
+		if _, ok := r.Sources[entry.Repository]; ok || entry.Deferred && !required(entry.spec) {
+			continue
+		}
+		src, _, err := rt.fetchSource(ctx, entry.spec)
+		if err != nil {
+			return err
+		}
+		r.Sources[entry.Repository] = src
+	}
+	return nil
 }
 
 func matchesOrigin(raw, forge, owner, name string) bool {

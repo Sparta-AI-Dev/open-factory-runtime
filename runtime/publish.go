@@ -81,6 +81,9 @@ func (rt *Runtime) PublishRun(ctx context.Context, r *storage.Run, opts PublishO
 	if r.Status != "completed" {
 		return nil, fmt.Errorf("%w: run must be completed before publishing (status %s)", storage.Conflict, r.Status)
 	}
+	if len(r.Sources) > 0 {
+		return nil, fmt.Errorf("%w: publish requires a single repository patch", ErrPublishUnavailable)
+	}
 	if r.PatchRef == "" {
 		return nil, fmt.Errorf("%w: run has no verified patch", ErrPublishUnavailable)
 	}

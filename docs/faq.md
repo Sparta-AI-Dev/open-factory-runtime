@@ -1,89 +1,126 @@
 # Frequently asked questions
 
-## How does OFR know which repository to work on?
+## Getting started
 
-OFR reads the factory definition and the source checkout separately. For example, from the root of a Git project with a committed revision, run `ofr plan -f .factory --repo .`. Check `Revision` against `git rev-parse HEAD`. Workers get a temporary copy of the commit. Uncommitted edits are excluded.
+### What is OFR, and how is it different from running Claude Code, Codex, or Antigravity CLI directly?
 
-| Declaration in `factory.yaml` | Current behavior |
+Coding CLIs like Claude Code, Codex, Antigravity CLI, and OpenCode run a single agent session in your terminal. OFR sits above them as a **Factory as Code** control plane: you declare a team of roles (`foreman`, `architect`, `engineer`, `reviewer`), prompts, skills, stage handoffs, human approval gates, and triggers in version-controlled `.factory/` files using the [Open Factory Spec (OFS)](../spec/upstream/SPEC.md).
+
+OFR coordinates the workflow, gives each run a clean temporary Git snapshot, records logs and patches, and runs the same factory definition locally, in CI, or behind an HTTP API.
+
+### How do I try OFR locally in 2 minutes?
+
+You only need the [`ofr` binary](install.md) and **Git**. Docker and model API keys are optional for your first run. In a fresh directory:
+
+```sh
+ofr init
+ofr run "Add CSV export to the orders page"
+ofr runs
+```
+
+`ofr init` creates a 4-worker `.factory/` team using the built-in `mock` harness so you can inspect handoffs, logs (`ofr runs ID --logs`), and artifacts (`ofr runs ID --artifacts`) with zero model cost and no file edits. Commit `.factory/` to share the definition; local run history stays private in `.factory/.ofr/`.
+
+### What does OFR cost, and what runs locally vs. in Docker vs. in the cloud?
+
+OFR is free, open-source ([Apache-2.0](../LICENSE)), and self-hosted—no Sparta account or hosted control plane is required.
+
+- **Local (default):** One Go executable with embedded SQLite and local artifact files under `.factory/.ofr/`. Free with `mock`; with real agents you pay only your model provider.
+- **Docker (optional):** Isolate each worker in a container (`--image`) or run the `ofr` CLI itself in Docker ([container guide](containers.md)).
+- **Cloud (optional):** Point `--config` at PostgreSQL plus S3, Azure Blob, or GCS ([deployment guide](deployment.md)), and optionally use the experimental [AWS Bedrock AgentCore worker](architecture.md#agentcore-pilot). Any cloud infrastructure or inference charges remain on your own accounts.
+
+## Coding agents and customization
+
+### Which coding agents, models, and API keys are supported?
+
+Run `ofr plan --capabilities` to inspect everything available in your build. Built-in harnesses:
+
+| Harness (`--agent`) | CLI executable | Default credential variable |
+|---|---|---|
+| `mock` | *(built-in)* | *(none)* |
+| `codex` | `codex` | `CODEX_API_KEY` |
+| `claude-code` | `claude` | `ANTHROPIC_API_KEY` |
+| `antigravity` | `agy` | `GEMINI_API_KEY` |
+| `opencode` | `opencode` | `OPENAI_API_KEY` (override via `agents.opencode.credential`) |
+
+You can mix harnesses across workers in one factory ([multi-agent example](../examples/agents/multi-agent)), pin a model per worker with `harness.model` (blank uses the CLI default), or wrap any external tool over JSON-RPC with `agents.<name>.command` ([plugins](plugins.md)).
+
+### How do I wire up my first real coding agent safely?
+
+Run `ofr plan` first to check bindings and missing prerequisites before spending tokens, then choose **Docker isolation** (recommended) or **trusted host execution**:
+
+- **In Docker (`--image`):** Build an image containing the coding CLI, export its API key, and run:
+  ```sh
+  ofr plan --agent codex --image my-codex:local --repo .
+  ofr run --agent codex --image my-codex:local --repo . "Improve the README"
+  ```
+- **On your host (`--trusted`):** Install and authenticate the CLI locally (`codex`, `claude`, `agy`, or `opencode`), then pass `--trusted --repo .` (see the [agent examples](../examples/agents/claude-code)). Only use `--trusted` on repositories you trust—it inherits your local account permissions.
+
+To avoid repeating flags, save defaults (`agent`, `image`, custom paths, secret allowlists) in `~/.ofr/config.yaml` or a `--config` file ([operator configuration](compatibility.md#operator-configuration)).
+
+### How do I customize the team, prompts, skills, and human approval gates?
+
+Edit the files under `.factory/` and verify them offline with `ofr validate`:
+
+- **Workflow and roles:** Edit `.factory/factory.yaml` to change stages, `blueprint` routing, or `workerDefaults`. Every factory must declare exactly one `foreman`.
+- **Worker instructions:** Edit `.factory/workers/<name>/worker.md` (Markdown body plus YAML front matter for per-worker overrides such as `harness` or `requiredRepos`).
+- **Skills:** Add reusable `SKILL.md` files under `.factory/skills/` (shared) or `.factory/workers/<name>/skills/` (worker-specific overrides).
+- **Human approval gates:** Add `gates` to any blueprint stage (for example `outputs: approve|revise` with matching `when:` edges). Runs pause at `waiting` until you run `ofr resume ID --answer approve` or decide through the HTTP API ([human-approval example](../examples/workflows/human-approval)).
+- **Templates:** Start from `ofr init --template webhook` or any local folder or HTTPS Git repository ([sharing templates](templates.md)).
+
+## Repositories, changes, and publishing
+
+### How does OFR know which repository to work on?
+
+`-f` selects the factory directory (default `.factory`, or `.` when `factory.yaml` sits in the current folder). The `repositories` list in `factory.yaml` declares which code belongs to the factory:
+
+| Declaration in `factory.yaml` | Source selection |
 |---|---|
-| `repositories: []` | Work starts in an empty Git workspace unless you supply a checkout. |
-| One repository | OFR checks the origin of `--repo PATH` or `repository: PATH`. Without either, it uses a pinned service snapshot, an authorized controller-side forge (`forges.<name>` in operator config), or a matching checkout containing the factory directory. |
-| Multiple repositories | Planning stops. OFR cannot yet assemble multiple or deferred checkouts. |
+| `repositories: []` | Empty workspace unless you pass `--repo PATH` or a provisioned snapshot. |
+| One repository | Uses `--repo PATH`, a matching checkout containing `.factory/` (preferred in standalone mode), a pinned service snapshot, or an authorized forge (preferred in service mode). |
+| Multiple or `deferred: true` repositories | Fetches authorized GitHub snapshots into separate `forge/owner/name/` paths in one shared workspace. |
 
-Check `Source` in `ofr plan` for `explicit`, `factory`, `forge`, `snapshot` or `empty`. A selected checkout includes its absolute path in `Checkout` and its verified declaration, if any, in `Repository`. `Publish: true` indicates that operator-authorized PR publication is enabled for the declared repository. An explicit mismatch blocks planning even if the factory checkout matches.
+Key rules to know:
 
-Set `codeForge` on the repository or supply a single entry in `codeForges`. For example, `{codeForge: github, owner: team, name: app}` matches both `https://github.com/team/app.git` and `git@github.com:team/app.git`. OFR checks one local `origin` fetch URL using HTTPS or SSH. It recognizes GitHub, GitLab, Bitbucket and Azure DevOps public hosts. Use the full namespace for GitLab subgroups and `organization/project` as the Azure DevOps owner. Missing or ambiguous origins and unknown hosts block planning. This offline check cannot prove that a commit came from the forge.
+- **Committed files only:** Workers always receive a temporary copy of committed history (`HEAD` or `--ref`). Uncommitted working-tree edits are never included, and your local checkout is never edited in place.
+- **Origin verification:** For a single declared repository, OFR checks the local checkout’s `origin` URL (recognizing GitHub, GitLab, Bitbucket, and Azure DevOps) and blocks planning on a mismatch.
+- **Multi-repository and deferred fetching:** Non-deferred repositories are fetched at submission; `deferred: true` repositories are fetched once when first requested via `requiredRepos` on a worker or automation and remain in the shared workspace for subsequent stages. Authorize access in operator YAML (`forges.github.allow` and `token`), omit `--repo`/`--ref`/`service.revision`, and use persistent artifact storage (not `--ephemeral`). See the [cross-repository example](../README.md#work-across-repositories).
 
-For standalone runs, a matching factory checkout takes precedence over a configured forge. Services prefer the configured forge when there is no explicit checkout or pin.
+Run `ofr plan` to inspect source selection before starting, and `ofr runs ID` to inspect the commits pinned to a run.
 
-When the plan selects a forge configured in operator YAML (for example `forges.github` with `allow: [team/*]` and `token: GITHUB_TOKEN`), the OFR controller fetches the declared repository at submission time, resolves an immutable commit SHA, and stores a verified source snapshot with the run. Workers never receive forge credentials. With `forges.github.publish.enabled: true`, an authorized caller can publish a completed run's verified patch as a pull request (`ofr runs ID --publish` or `POST /v1/runs/{id}/publish`) without giving workers push access.
+### How do I review or publish changes?
 
-## What can I configure once, and what changes between runs?
+Workers never push directly to your Git remote. Instead, OFR records verified Git patch artifacts:
 
-For standalone work, save trusted settings in `~/.ofr/config.yaml` or select a file with `--config`. A new invocation reads the factory and resolves the configured checkout’s current commit. Use `--repo .` when the project changes with your working directory.
+- **Inspect the patch:** Run `ofr runs ID --artifacts` (or fetch artifacts through the [HTTP API](api.md)). Multi-repository runs produce a single combined patch with `forge/owner/name/` paths.
+- **Open a pull request:** For a **single non-deferred GitHub repository**, an operator can opt in to controller-side PR creation with `forges.github.publish.enabled: true` (plus optional `draft`, `branchPrefix`, and `requireApproval` policy). An authorized caller then runs `ofr runs ID --publish` or `POST /v1/runs/{id}/publish`. Workers never receive push credentials.
 
-For a service, configure storage, clients, secret references and worker infrastructure in the deployment file. The application can then submit many tasks without sending any of those settings. The controller serves one loaded factory. Forge submissions resolve a revision per run. Provisioned snapshots use a fixed revision.
+## Local CLI, CI, or service
 
-With a checkout configured, `ofr storage init --config service.yaml` saves a source snapshot. A single-host service can derive the revision from local `HEAD`. A replaceable service using a checkout requires an explicit `service.revision`. Once provisioned, a service can use the pinned revision without the original checkout.
+### When should I use `ofr run`, `ofr dispatch`, or `ofr start`?
 
-To advance the source, provision the new commit and restart the service. To change only the factory definition, reload it by restarting the service. Finish pending work first where possible. A changed plan can block queued work or prevent an existing approval from resuming. See [recovery](architecture.md#recovery).
+- **`ofr run "task"`** — Run one standalone task locally and exit (or pause at a human gate for `ofr resume`). Use `--ephemeral` for disposable mock or gate-free runs.
+- **`ofr dispatch`** — Match one JSON event (for example from GitHub Actions or GitLab CI) against the factory’s automations without running a persistent server ([CI examples](../examples/README.md#ci)).
+- **`ofr start --config service.yaml`** — Run a persistent single-factory service with a private REST API (`/v1/runs`), authenticated webhooks (`/webhooks/{name}`), and a built-in UTC cron scheduler (missed ticks while offline are skipped). Provision storage first with `ofr storage init --config service.yaml`. See [CLI reference](cli.md) and [HTTP API](api.md).
 
-## Is OFR a web server like Tomcat or Express?
+## Safety, troubleshooting, and roadmap
 
-In service mode, yes, OFR listens on an HTTP port. Its specific job is executing factory workflows. Tomcat hosts Java web applications and Express handles routes in a Node application. Your application can keep its existing server and call OFR privately. You can also run OFR from a terminal without an HTTP listener.
+### How do sandboxing, credentials, and approvals keep runs safe?
 
-## Does each language need a different OFR?
+- **Host vs. container isolation:** `--trusted` runs directly under your user account (`PATH`/`HOME`)—a temporary Git copy is *not* a security boundary. Docker workers (`--image`) mount only the workspace at `/work` (`HOME=/tmp`) with 2 GiB RAM, 2 CPUs, and 256 processes. Keep the Docker socket out of worker containers.
+- **Credential boundaries:** Never put secrets in `factory.yaml` or prompts. Reference environment variable names in operator YAML (`--config` or `~/.ofr/config.yaml`). Forge tokens stay in the controller and are never passed to workers; agent credentials are scoped to the selected adapter.
+- **Workflow gates vs. live tool prompts:** Human gates bind approval to the exact run version, pinned commits, and reviewed content digest (changing the workflow can block pending gates, so finish reviews before modifying `.factory/`). Because OFR invokes coding CLIs in non-interactive batch mode, it cannot forward live tool-approval prompts—configure CLI permissions ahead of time. See [SECURITY.md](../SECURITY.md).
 
-One Go executable serves all HTTP clients. An Express handler, Spring controller or FastAPI endpoint can submit a task, save the returned ID and finish the request. The browser can disconnect. Your backend can check progress later using the [API](api.md). A Go program can also [embed the runtime](plugins.md).
+### Why does a coding agent work locally but fail in a service Docker worker—and what happens if a run fails?
 
-## Why have run, dispatch and start? What happened to serve?
+- **Offline service Docker workers:** `ofr start` launches Docker workers with `--network=none`, so remote model APIs are unreachable even with a valid key. Today, service mode supports offline workers or the experimental [AgentCore remote worker](architecture.md#agentcore-pilot); controlled model-gateway egress for Docker is on the roadmap.
+- **Failures and controller recovery:** Standalone runs record their error and transcript in `ofr runs ID`. In service mode, OFR records dispatch intent before invoking a worker and marks interrupted attempts `outcome_unknown` so an operator can inspect external side effects before resubmitting or closing with `ofr storage abandon`. For backups and controller replacement, see [recovery](architecture.md#recovery).
 
-Use `run` for one task. Use `dispatch` for one event that may match zero or more automations. Both exit after reaching a stopping point. `start` keeps the listener and scheduler alive. It already covers serving HTTP. [CLI details](cli.md)
+### What works today vs. what is experimental or on the roadmap?
 
-## Is a webhook part of the REST API?
+OFR is **experimental** and implements a tested subset of [OFS v0.1](compatibility.md):
 
-Both routes belong to the same HTTP server. The versioned REST management API lets an authorized application create and manage runs. A webhook is an event delivery endpoint with a separate credential. A sender can trigger configured work without having permission to list runs or approve a gate. One event can match zero, one or several automations. See [the GitHub Actions example](../README.md#how-does-github-actions-start-work).
+- **Works today:** Offline OFS validation and planning; multi-stage and nested blueprints; ordered human gates and bounded loops; shared and worker skills; single- and multi-repository GitHub fetching with `deferred: true` and `requiredRepos`; single-repo controller-side PR publication; webhooks, UTC schedules, and CI dispatch; SQLite/PostgreSQL and local/S3/Azure/GCS storage.
+- **Experimental / limited today:** AWS Bedrock AgentCore remote worker (8 MiB inline pack limit); service-mode Docker workers run offline (`--network=none`).
+- **Planned on the [roadmap](../ROADMAP.md):** Controlled Docker model-gateway networking, dynamic sibling spawning (`spawnableBy`), MCP bindings, reasoning levels, scorer grading and benchmark suites, and multi-repository PR publication. A bundled web UI and multi-tenant SaaS hosting remain out of scope.
 
-## Does OFR have its own scheduler? Is scheduling part of OFS?
-
-Yes to both. [OFS §5.4](../spec/upstream/SPEC.md#L136) defines the schedule trigger in an automation. The [OFR listener](../intake/intake.go#L152) uses the Go cron library to evaluate it in UTC. For example, `0 9 * * 1-5` runs at 09:00 UTC on weekdays. The scheduler queues work internally and needs no webhook request. It runs only while `ofr start` is active. Missed times are not replayed. Work already queued is stored separately and can survive a restart.
-
-## Who actually calls Codex, Claude or Bedrock?
-
-OFR selects the worker and prepares the prompt. A harness adapter can start a coding CLI inside the worker. That tool requests model responses, edits files and runs tests subject to its permissions. A single OFR step can involve many model calls. The mock harness simply echoes a prompt preview.
-
-[Claude Code can use Bedrock](https://code.claude.com/docs/en/amazon-bedrock) for model access with appropriate configuration. [AgentCore](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-service-contract.html) can host a worker application. Choosing AgentCore does not automatically configure the worker’s model access. The bundled adapters expose a limited credential set.
-
-## Why can a coding CLI work locally and fail in a service Docker worker?
-
-`ofr start` launches Docker workers with `--network=none`. The worker cannot reach a remote model API even with a valid key. Standalone Docker execution can have network access when the factory permits it. Run `ofr plan --config service.yaml` to see the service warning. For now, use an offline worker or evaluate the [experimental AgentCore adapter](architecture.md#agentcore-pilot) with a separately configured model connection.
-
-## Can AWS spin up a sandbox? Does each agent need one?
-
-Yes. A managed execution session or a [Fargate task](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/standalone-tasks.html) can provide disposable compute. OFR includes an experimental AgentCore integration. Fargate can host an externally launched job. Azure and Google storage examples demonstrate persistence only.
-
-Standalone local execution inherits your account's permissions. Docker starts a container per invocation. A run can share a working copy until it pauses. The AgentCore pilot sends a separate session ID for each invocation. External writes and credentials still need restrictions.
-
-## What if an agent needs permission while nobody is watching?
-
-A blueprint can pause before implementation and ask a reviewer to approve a specific plan. The reviewer can come back later. The decision authorizes the next workflow step. It grants no extra operating system privileges.
-
-A coding tool asking to install dependencies during a step is a different interaction. OFR’s batch adapters cannot forward that live prompt to your browser. Configure tool and sandbox permissions in advance. A blocked tool can fail or time out. Put predictable decisions at explicit gates.
-
-## Why use native Go? What would LangGraph add?
-
-LangGraph provides [graph persistence](https://docs.langchain.com/oss/python/langgraph/persistence) and [interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts) for agent applications. OFR already reads OFS stages, transitions and gates. The native interpreter keeps one workflow definition and a standalone executable. No LangGraph or Temporal installation is required. See the [supported subset](compatibility.md).
-
-## Does a database ship with OFR? What happens if the process crashes?
-
-SQLite is embedded in OFR. The database is a separate file. Under normal [SQLite durability assumptions](https://www.sqlite.org/atomiccommit.html), committed state survives a process crash on intact storage. A worker may have continued after the crash. Service startup checks for unresolved attempts and flags them for review. The standalone CLI has no background recovery loop.
-
-## What if the entire server is destroyed?
-
-Losing the only copy of the database or artifacts loses that data. Keep a replaceable controller's database, objects, factory definition, configuration and credential references independently available. Restore the same deployment on another host after fencing the original. Expect downtime. PostgreSQL alone cannot replace missing patches or source objects. See [recovery](architecture.md#recovery).
-
-## Can OFR guarantee an agent never runs twice?
-
-A repeated API request can return the same receipt, and a repeated delivery can be suppressed. Neither proves what happened inside a worker that stopped responding. OFR records intent before dispatch and quarantines ambiguous service attempts. Check the external system before resubmitting. Cancellation cannot undo a push or other external change.
-
-[Glossary](glossary.md) · [Quickstart](../README.md)
+[Glossary](glossary.md) · [Quickstart](../README.md) · [Compatibility](compatibility.md)

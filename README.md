@@ -3,7 +3,7 @@
 [![Open Factory Spec v0.1](https://img.shields.io/badge/OFS-v0.1-blue)](spec/upstream/SPEC.md)
 [![Status: Experimental](https://img.shields.io/badge/status-Experimental-orange)](docs/compatibility.md)
 
-Open Factory Runtime (OFR) is a self-hosted control plane for bringing **Factory as Code** to coding agents. Declare your workers, instructions, repositories, workflows, approvals and triggers in version-controlled files using the [Open Factory Spec (OFS)](spec/upstream/SPEC.md). OFR reads those files and coordinates the work, locally or as a self-hosted service behind your application.
+Open Factory Runtime (OFR) is a self-hosted control plane for bringing **Factory as Code** to coding agents. Declare your workers, instructions, repositories, workflows, approvals and triggers in version-controlled files using the [Open Factory Spec (OFS)](spec/upstream/SPEC.md). **One factory can coordinate work across multiple repositories.** Run it locally or serve it behind your application.
 
 For example, a developer requests a change through your portal. Your backend calls OFR’s [private HTTP API](docs/api.md). OFR follows the workflow in your repository, asks an architect agent for a plan, waits for a reviewer’s approval, then sends an engineer agent to prepare a patch. OFR records each handoff and decision so your team can audit the run.
 
@@ -21,7 +21,7 @@ The goal is to configure each environment once and change the factory through co
 | Factory authors     | `.factory/factory.yaml`, worker instructions, skills and automations in Git. |
 | Application or user | A task or event, then any requested approvals.                               |
 
-**Which code will the agents edit?** `-f` selects the factory definition. For a standalone run, `--repo .` selects the current Git checkout’s committed `HEAD`. When the factory declares one repository, OFR checks the checkout’s Git origin against the forge, owner and name. Without an explicit checkout, OFR tries the checkout containing the factory. Run `ofr plan` to see the source and commit. A service uses a provisioned source snapshot. [How repository selection works](docs/faq.md#how-does-ofr-know-which-repository-to-work-on)
+Use `-f` to select the factory directory. For a single checkout, `--repo .` selects its committed `HEAD`. For several repositories, [declare them together](#work-across-repositories) in the factory.
 
 ## Try a task locally
 
@@ -36,6 +36,34 @@ ofr runs
 The [default factory](templates/default) simulates the foreman, architect, engineer and reviewer. It needs no model key and makes no code edits. Use the printed ID with `ofr runs ID --logs` or `ofr runs ID --artifacts`. Commit the definitions in `.factory/`. Embedded SQLite and local files keep private run history in `.factory/.ofr/`.
 
 **Upgrading from schema v1?** Back up your database and files together. Follow the [offline migration guide](docs/deployment.md#upgrade-from-schema-v1) before using existing state.
+
+## Work across repositories
+
+Suppose a change to the orders API also needs a client update. Declare both in `.factory/factory.yaml` and defer the client until a worker needs it.
+
+```yaml
+codeForges: [github]
+repositories:
+  - {owner: my-org, name: orders}
+  - {owner: my-org, name: client, deferred: true}
+```
+
+Add this field to the implementing worker’s Markdown front matter.
+
+```yaml
+requiredRepos: [{owner: my-org, name: client}]
+```
+
+In the operator config, authorize the repositories and name the environment variable holding the forge credential.
+
+```yaml
+forges:
+  github:
+    allow: [my-org/orders, my-org/client]
+    token: GITHUB_TOKEN
+```
+
+Use the usual `ofr plan --config ofr.yaml` and `ofr run --config ofr.yaml "Update the orders API and client"`. OFR fetches each repository once per run when needed. The worker sees `github/my-org/orders/` and `github/my-org/client/` in one workspace. Inspect the pinned commits with `ofr runs ID --config ofr.yaml` and the combined patch with `--artifacts`. [Repository selection and approvals](docs/faq.md#how-does-ofr-know-which-repository-to-work-on)
 
 ## Architecture
 
@@ -105,7 +133,7 @@ The [monitoring example](examples/triggers/webhook) illustrates filtering. A tea
 
 ## Connect a web application
 
-From this repository’s root, use the mock [approval workflow](examples/workflows/human-approval). The demo grants one local principal all four permissions. Generate a token and start the service in one shell.
+From this repository’s root, use the mock [approval workflow](examples/workflows/human-approval). The demo grants one local client permission to submit, read, approve and cancel runs. Generate a token and start the service in one shell.
 
 ```sh
 export OFR_API_TOKEN="$(openssl rand -hex 32)"

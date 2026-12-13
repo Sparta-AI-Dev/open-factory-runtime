@@ -336,6 +336,11 @@ components:
           type: string
         updated:
           type: string
+        repositories:
+          type: object
+          description: Fetched repository IDs mapped to their pinned Git commits.
+          additionalProperties:
+            type: string
         repository:
           type: string
         revision:

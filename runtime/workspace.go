@@ -6,11 +6,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	f "github.com/Sparta-AI-Dev/open-factory-runtime/factory"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/plugins/forges"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/storage"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 type workspace struct{ dir, meta string }
@@ -127,6 +129,47 @@ func apply(ctx context.Context, w workspace, patch []byte) error {
 	_, e := w.input(ctx, patch, "apply", "--index", "-")
 	return e
 }
+func validWorkspacePath(id string) bool {
+	if !filepath.IsLocal(id) || strings.ContainsAny(id, "\\:\x00") {
+		return false
+	}
+	for _, part := range strings.Split(id, "/") {
+		if part == "" || part == "." || part == ".." || strings.EqualFold(part, ".git") {
+			return false
+		}
+	}
+	return true
+}
+
+// Assemble a private Git index so the regular patch, resume and remote worker
+// paths can operate on one tree without exposing repository metadata.
+func (rt *Runtime) restoreRepos(ctx context.Context, w workspace, r *storage.Run) error {
+	for _, id := range f.Keys(r.Sources) {
+		src := r.Sources[id]
+		if !validWorkspacePath(id) || !forges.ValidCommit(src.Revision) {
+			return errors.New("invalid saved repository")
+		}
+		pack, err := rt.Store.Read(ctx, "source", src.Ref)
+		if err != nil {
+			return err
+		}
+		if _, err = w.input(ctx, pack, "index-pack", "--stdin"); err != nil {
+			return err
+		}
+		if _, err = w.git(ctx, "read-tree", "--prefix="+id+"/", src.Revision+"^{tree}"); err != nil {
+			return err
+		}
+		if err = os.MkdirAll(filepath.Join(w.dir, id), 0700); err != nil {
+			return err
+		}
+	}
+	if _, err := w.git(ctx, "-c", "user.name=OFR", "-c", "user.email=ofr@localhost", "commit", "--quiet", "--allow-empty", "-m", "Workspace baseline"); err != nil {
+		return err
+	}
+	_, err := w.git(ctx, "checkout-index", "--all", "--index")
+	return err
+}
+
 func (rt *Runtime) restore(ctx context.Context, r *storage.Run, base string) (workspace, error) {
 	repo := rt.Plan.Checkout
 	if r.SourceRef != "" {
@@ -136,7 +179,11 @@ func (rt *Runtime) restore(ctx context.Context, r *storage.Run, base string) (wo
 	if e != nil {
 		return w, e
 	}
-	if r.SourceRef != "" {
+	if len(r.Sources) > 0 {
+		if err := rt.restoreRepos(ctx, w, r); err != nil {
+			return w, err
+		}
+	} else if r.SourceRef != "" {
 		pack, err := rt.Store.Read(ctx, "source", r.SourceRef)
 		if err != nil {
 			return w, err

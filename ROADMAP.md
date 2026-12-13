@@ -21,7 +21,7 @@ Apply the same separation to worker selection. Let the factory choose among appr
 
 - Let applications follow authorized run events with a resumable read-only stream. Distinguish durable state changes from optional tool and usage telemetry.
 - Before cloud beta, replace inline Git packs with attempt-scoped object transfers. Verify content digests and test expired grants and interrupted uploads. Keep the local executable independent of cloud tooling.
-- Support deferred repositories and explicit publication of reviewed patches. Keep publication separate from generating a patch.
+- Support explicit publication of reviewed changes from multi-repository runs. Keep publication separate from generating a patch.
 - Expand the section-level matrix into tested requirements before claiming full OFS conformance.
 
 A bundled UI, multi-tenant hosting, another workflow engine and Liatrio export interoperability remain outside the current scope.

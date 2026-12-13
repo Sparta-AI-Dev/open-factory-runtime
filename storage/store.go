@@ -33,8 +33,13 @@ type Store struct {
 	lock       *sql.DB
 }
 type Publication = plugin.Publication
+type Source struct {
+	Revision string `json:"revision"`
+	Ref      string `json:"ref"`
+}
 type Run struct {
-	Approved                                                                                                  bool `json:",omitempty"`
+	Sources                                                                                                   map[string]Source `json:",omitempty"`
+	Approved                                                                                                  bool              `json:",omitempty"`
 	GateOpen                                                                                                  bool
 	GateAnswers                                                                                               map[string]string
 	SourceDigest                                                                                              string
@@ -52,6 +57,15 @@ type Run struct {
 	HistoryCount, ArtifactCount                                                                               int
 	Write                                                                                                     *Write `json:"-"`
 }
+
+func (r *Run) Revisions() map[string]string {
+	out := make(map[string]string, len(r.Sources))
+	for id, src := range r.Sources {
+		out[id] = src.Revision
+	}
+	return out
+}
+
 type Write struct{ Key, Hash, Actor, Decision string }
 type Receipt struct {
 	ID          string       `json:"id"`

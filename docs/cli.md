@@ -5,7 +5,7 @@
 | `ofr init` | Create a factory. See [templates](templates.md). |
 | `ofr validate` | Check the factory definition offline. |
 | `ofr plan` | Resolve bindings and readiness. `--capabilities` lists supported adapters without requiring a factory. |
-| `ofr run "task"` | Execute a standalone task until a gate or terminal result. When `ofr plan` shows `Source: forge`, use `--ref` to select a branch, tag or commit. Omit it for the default branch. |
+| `ofr run "task"` | Execute a standalone task until a gate or terminal result. For a single non-deferred forge repository, use `--ref` to select a branch, tag or commit. Omit it for the default branch. |
 | `ofr dispatch` | Match one event. JSON output is an array, including `[]` for duplicates and unmatched events. |
 | `ofr start --config service.yaml` | Serve the configured factory. Provision first with `storage init`. |
 | `ofr runs [ID]` | List standalone runs or inspect one. Use `--logs` or `--artifacts` to inspect a run. `ofr runs ID --publish` pushes a branch and opens a pull request using the run’s defaults when publication is enabled. |

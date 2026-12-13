@@ -69,7 +69,14 @@ type Environment struct{}
 
 func (Environment) Lookup(name string) (string, bool) { return os.LookupEnv(name) }
 
+type RepositoryPlan struct {
+	spec       plugin.RepoSpec
+	Repository string
+	Deferred   bool `json:",omitempty"`
+}
+
 type Plan struct {
+	Repositories              []RepositoryPlan `json:",omitempty"`
 	repo                      plugin.RepoSpec
 	Factory, Digest, Revision string
 	Source                    string

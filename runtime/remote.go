@@ -34,8 +34,15 @@ func (rt *Runtime) remote(ctx context.Context, r *storage.Run, w workspace, b bi
 	c := rt.Config.AgentCore
 	q := invocation{Protocol: "ofr.step.v1", Attempt: r.Attempt, Revision: r.Revision, Agent: b.name, Model: b.model, Prompt: prompt, Patch: r.Patch, Deadline: r.Deadline}
 	var err error
-	if r.Revision != "" {
-		q.Pack, err = w.input(ctx, []byte(r.Revision+"\n"), "pack-objects", "--stdout", "--revs")
+	if len(r.Sources) > 0 {
+		head, e := w.git(ctx, "rev-parse", "HEAD")
+		if e != nil {
+			return "", e
+		}
+		q.Revision = strings.TrimSpace(string(head))
+	}
+	if q.Revision != "" {
+		q.Pack, err = w.input(ctx, []byte(q.Revision+"\n"), "pack-objects", "--stdout", "--revs")
 		if err != nil {
 			return "", err
 		}

@@ -125,6 +125,9 @@ func (a api) read(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	info := summary(r)
+	if len(r.Sources) > 0 {
+		info["repositories"] = r.Revisions()
+	}
 	if r.Repository != "" {
 		info["repository"] = r.Repository
 	}

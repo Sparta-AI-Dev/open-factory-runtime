@@ -135,6 +135,9 @@ func transition(fac *f.Factory, r *storage.Run) (step, error) {
 }
 func instructions(fac *f.Factory, r *storage.Run, s step) string {
 	prompt := fac.Workers[s.worker].Body
+	if len(r.Sources) > 0 {
+		prompt += "\nRepository directories: " + strings.Join(f.Keys(r.Sources), ", ")
+	}
 	skills := map[string]string{}
 	for _, prefix := range []string{"skills/", "workers/" + s.worker + "/skills/"} {
 		for path, v := range fac.Skills {

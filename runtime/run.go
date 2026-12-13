@@ -23,7 +23,7 @@ func (rt *Runtime) Submit(req Request) (*storage.Run, error) {
 	return rt.SubmitContext(context.Background(), req)
 }
 
-var ErrInvalidRef = errors.New("ref requires a forge source, check ofr plan")
+var ErrInvalidRef = errors.New("ref requires a single forge repository, check ofr plan")
 
 func (rt *Runtime) SubmitContext(ctx context.Context, req Request) (*storage.Run, error) {
 	if req.PlanDigest != "" && req.PlanDigest != rt.Plan.Digest {
@@ -32,7 +32,7 @@ func (rt *Runtime) SubmitContext(ctx context.Context, req Request) (*storage.Run
 	if e := rt.Ready(); e != nil {
 		return nil, e
 	}
-	if req.Ref != "" && rt.Plan.Source != "forge" {
+	if req.Ref != "" && (rt.Plan.Source != "forge" || len(rt.Plan.Repositories) > 0) {
 		return nil, ErrInvalidRef
 	}
 	if e := rt.Open(false); e != nil {
@@ -67,10 +67,18 @@ func (rt *Runtime) SubmitContext(ctx context.Context, req Request) (*storage.Run
 	if r.Stage == "" && r.Worker == fac.Foreman && fac.Root["blueprint"] != nil {
 		r.Stage = "start"
 	}
-	if rt.Plan.Source == "forge" {
-		if err := rt.fetchSource(ctx, r, req.Ref); err != nil {
+	if len(rt.Plan.Repositories) > 0 {
+		if err := rt.prepareRepos(ctx, r, r.Worker); err != nil {
 			return nil, err
 		}
+	} else if rt.Plan.Source == "forge" {
+		repo := rt.Plan.repo
+		repo.Ref = req.Ref
+		src, branch, err := rt.fetchSource(ctx, repo)
+		if err != nil {
+			return nil, err
+		}
+		r.Revision, r.SourceRef, r.BaseRef = src.Revision, src.Ref, branch
 	} else if rt.Plan.Checkout != "" {
 		r.BaseRef = localBranch(rt.Plan.Checkout)
 	}
@@ -96,7 +104,11 @@ func (rt *Runtime) Run(ctx context.Context, req Request) (*storage.Run, error) {
 }
 
 func reviewed(r *storage.Run) string {
-	b, _ := json.Marshal([]any{r.Digest, r.Revision, r.Stage, r.GateID, r.GatePrompt, r.History, r.Artifacts, r.PatchRef})
+	fields := []any{r.Digest, r.Revision, r.Stage, r.GateID, r.GatePrompt, r.History, r.Artifacts, r.PatchRef}
+	if len(r.Sources) > 0 {
+		fields = append(fields, r.Sources)
+	}
+	b, _ := json.Marshal(fields)
 	return storage.Hash(b)
 }
 
@@ -255,10 +267,8 @@ func (rt *Runtime) drive(ctx context.Context, r *storage.Run) error {
 		return e
 	}
 	defer os.RemoveAll(base)
-	w, e := rt.restore(ctx, r, base)
-	if e != nil {
-		return e
-	}
+	var w workspace
+
 	for {
 		if e = ctx.Err(); e != nil {
 			return e
@@ -293,6 +303,20 @@ func (rt *Runtime) drive(ctx context.Context, r *storage.Run) error {
 		b, err := rt.binding(s.worker, r.Automation)
 		if err != nil {
 			return err
+		}
+		loaded := len(r.Sources)
+		if err := rt.prepareRepos(ctx, r, s.worker); err != nil {
+			return err
+		}
+		if w.dir == "" || loaded != len(r.Sources) {
+			dir, err := os.MkdirTemp(base, "step-")
+			if err != nil {
+				return err
+			}
+			w, e = rt.restore(ctx, r, dir)
+			if e != nil {
+				return e
+			}
 		}
 		prompt := instructions(rt.Factory, r, s)
 		if len(prompt) > 8<<20 {

@@ -93,6 +93,9 @@ func (o *cliOptions) runsCommand() *cobra.Command {
 			return o.printValue(*r)
 		default:
 			out := map[string]any{"id": r.ID, "status": r.Status, "stage": r.Stage, "gate": r.Gate, "question": r.GatePrompt, "version": r.Version, "error": r.Error}
+			if len(r.Sources) > 0 {
+				out["repositories"] = r.Revisions()
+			}
 			if r.Repository != "" {
 				out["repository"] = r.Repository
 			}

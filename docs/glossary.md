@@ -8,6 +8,10 @@ For a request like “Add CSV export,” the **factory** describes who should wo
 | Factory as Code | Declaring the factory in version-controlled files so a team can review, reproduce and run it across environments. |
 | Open Factory Spec (OFS) | The portable file format for the factory. See the [pinned specification](../spec/upstream/SPEC.md). |
 | Factory definition | The files under a factory root, usually `.factory/`, including `factory.yaml` and worker instructions. |
+| Forge | A code hosting service. The built-in GitHub adapter fetches repositories authorized by the operator. |
+| Repository | A source declared in `factory.yaml` by owner, name and forge. One factory can declare many repositories. |
+| Deferred repository | A repository marked `deferred: true`. OFR waits until a worker or automation requests it through `requiredRepos`. |
+| Source snapshot | A saved copy of a specific Git commit. Each fetched repository has its own snapshot for the run. |
 | Blueprint | A workflow with a start, named stages, ordered transitions and an end. A stage can contain another scope. |
 | Foreman | The worker responsible for the root scope. |
 | Worker | A named role with instructions and execution settings, such as an engineer. |
@@ -21,7 +25,7 @@ For a request like “Add CSV export,” the **factory** describes who should wo
 | Model provider | A service supplying model inference, such as OpenAI, Anthropic or Amazon Bedrock. |
 | Runner | The mechanism that executes a worker command, such as Docker. |
 | Sandbox | An environment that restricts access to compute, files, credentials and networks. Its actual boundaries depend on configuration. |
-| Workspace | The temporary checkout an agent works in. A directory alone provides no security isolation. |
+| Workspace | The temporary directory a worker uses. Multiple repositories share one workspace under separate forge, owner and repository paths. |
 | AgentCore Runtime | An AWS service that can host OFR’s optional remote worker application. |
 | Run | A request tracked by a stable ID across stages, decisions and restarts. |
 | Attempt | One recorded invocation of a worker. Its outcome may be uncertain after a connection failure. |
