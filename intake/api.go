@@ -7,22 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/Sparta-AI-Dev/open-factory-runtime/plugins/forges"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/runtime"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/storage"
 )
 
-type api struct {
-	h     *runtime.Host
-	sched *scheduler
-}
+type api struct{ rt *runtime.Runtime }
 type fields = map[string]any
 
 func send(w http.ResponseWriter, status int, v any) {
@@ -30,40 +25,13 @@ func send(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
 }
-
-func decodeStrict(raw []byte, dst any) error {
-	d := json.NewDecoder(strings.NewReader(string(raw)))
-	d.DisallowUnknownFields()
-	if err := d.Decode(dst); err != nil {
-		return err
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return errors.New("trailing JSON")
-	}
-	return nil
-}
-
-func readIdempotent(w http.ResponseWriter, req *http.Request) (string, []byte, bool) {
-	k := req.Header.Get("Idempotency-Key")
-	if strings.TrimSpace(k) == "" || len(k) > 200 {
-		send(w, 400, fields{"error": "Idempotency-Key required (max 200 bytes)"})
-		return "", nil, false
-	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
-	if err != nil {
-		send(w, 413, fields{"error": "body exceeds 1 MiB"})
-		return "", nil, false
-	}
-	return k, raw, true
-}
-
 func problem(w http.ResponseWriter, e error) {
 	switch {
 	case errors.Is(e, runtime.ErrInvalidAnswer):
 		send(w, 400, fields{"error": "invalid gate answer"})
-	case errors.Is(e, runtime.ErrInvalidRef), errors.Is(e, runtime.ErrPublishUnavailable), errors.Is(e, runtime.ErrInvalidFactory):
+	case errors.Is(e, runtime.ErrPublishUnavailable), errors.Is(e, runtime.ErrInvalidRef):
 		send(w, 400, fields{"error": e.Error()})
-	case errors.Is(e, sql.ErrNoRows), errors.Is(e, runtime.ErrFactoryNotFound):
+	case errors.Is(e, sql.ErrNoRows):
 		send(w, 404, fields{"error": "not found"})
 	case errors.Is(e, storage.Conflict):
 		send(w, 409, fields{"error": "request conflict or stale version"})
@@ -71,62 +39,34 @@ func problem(w http.ResponseWriter, e error) {
 		send(w, 503, fields{"error": "state or verified artifact unavailable"})
 	}
 }
-
 func summary(r *storage.Run) fields {
-	out := fields{"id": r.ID, "version": r.Version, "stage": r.Stage, "status": r.Status, "updated": r.Updated}
-	if r.Factory != "" {
-		out["factory"] = r.Factory
-	}
-	if r.Repository != "" {
-		out["repository"] = r.Repository
-	}
-	return out
+	return fields{"id": r.ID, "version": r.Version, "stage": r.Stage, "status": r.Status, "updated": r.Updated}
 }
-
 func (a api) routes(mux *http.ServeMux) {
-	if len(a.h.Config.Service.Clients) == 0 || a.h.Config.Service.Deployment == "" {
+	if len(a.rt.Config.Service.Clients) == 0 || a.rt.Config.Service.Deployment == "" {
 		return
 	}
-	routes := map[string]string{
-		"GET /v1/runs":                              "read",
-		"GET /v1/runs/{id}":                         "read",
-		"GET /v1/runs/{id}/artifacts/{artifact}":    "read",
-		"POST /v1/runs":                             "submit",
-		"POST /v1/runs/{id}/cancel":                 "cancel",
-		"POST /v1/runs/{id}/gates/{gate}/decisions": "approve",
-		"POST /v1/runs/{id}/publish":                "publish",
-	}
-	if a.h.IsMulti() {
-		routes["GET /v1/factories"] = "read"
-		routes["GET /v1/factories/{factory}"] = "read"
-		routes["POST /v1/factories"] = "admin"
-		routes["POST /v1/factories/{factory}/sync"] = "admin"
-		routes["DELETE /v1/factories/{factory}"] = "admin"
-	}
-	for pattern, perm := range routes {
-		p := pattern
-		required := perm
-		mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
+	for pattern, perm := range map[string]string{
+		"GET /v1/runs": "read", "GET /v1/runs/{id}": "read", "GET /v1/runs/{id}/artifacts/{artifact}": "read",
+		"POST /v1/runs": "submit", "POST /v1/runs/{id}/cancel": "cancel", "POST /v1/runs/{id}/gates/{gate}/decisions": "approve",
+		"POST /v1/runs/{id}/publish": "publish",
+	} {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
-			for who, c := range a.h.Config.Service.Clients {
-				token, ok := a.h.Secrets.Lookup(c.Token)
+			for who, c := range a.rt.Config.Service.Clients {
+				token, ok := a.rt.Secrets.Lookup(c.Token)
 				if !ok || len(token) < 24 || !hmac.Equal([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) {
 					continue
 				}
 				// A deployment is one authorization domain. Roles apply to every run in it.
-				if !slices.Contains(c.Permissions, required) {
+				if !slices.Contains(c.Permissions, perm) {
 					send(w, 403, fields{"error": "forbidden"})
 					return
 				}
-				switch {
-				case strings.HasPrefix(p, "GET /v1/factories"):
-					a.readFactory(w, r)
-				case required == "admin":
-					a.writeFactory(w, r, who, p)
-				case required == "read":
-					a.readRun(w, r)
-				default:
-					a.writeRun(w, r, who, required)
+				if perm == "read" {
+					a.read(w, r)
+				} else {
+					a.write(w, r, who, perm)
 				}
 				return
 			}
@@ -134,128 +74,9 @@ func (a api) routes(mux *http.ServeMux) {
 		})
 	}
 }
-
-func (a api) readFactory(w http.ResponseWriter, req *http.Request) {
-	key := req.PathValue("factory")
-	if key == "" {
-		list, err := a.h.ListRecords()
-		if err != nil {
-			problem(w, err)
-			return
-		}
-		send(w, 200, fields{"factories": list})
-		return
-	}
-	rec, plan, err := a.h.Record(key)
-	if err != nil {
-		problem(w, err)
-		return
-	}
-	out := fields{"factory": rec}
-	if plan != nil {
-		out["plan"] = plan
-	}
-	send(w, 200, out)
-}
-
-func (a api) writeFactory(w http.ResponseWriter, req *http.Request, actor, pattern string) {
-	k, raw, ok := readIdempotent(w, req)
-	if !ok {
-		return
-	}
-	factoryKey := req.PathValue("factory")
-	scope, _ := json.Marshal([]string{a.h.Config.Service.Deployment, actor, pattern, factoryKey, k})
-	write := &storage.Write{Key: storage.Hash(scope), Actor: actor, Hash: storage.Hash(raw)}
-	replyFactory := func(rec storage.FactoryRecord) {
-		w.Header().Set("Location", "/v1/factories/"+rec.Factory)
-		send(w, 202, rec)
-	}
-	replay := func() bool {
-		b, e := a.h.Store.ReplayRaw(write)
-		if errors.Is(e, sql.ErrNoRows) {
-			return false
-		}
-		if e != nil {
-			problem(w, e)
-			return true
-		}
-		var rec storage.FactoryRecord
-		if err := json.Unmarshal(b, &rec); err != nil {
-			problem(w, err)
-			return true
-		}
-		replyFactory(rec)
-		return true
-	}
-	if replay() {
-		return
-	}
-
-	var rec storage.FactoryRecord
-	var err error
-	switch pattern {
-	case "POST /v1/factories":
-		var input struct {
-			Repository string `json:"repository"`
-			Factory    string `json:"factory"`
-			Ref        string `json:"ref"`
-			Subdir     string `json:"subdir"`
-		}
-		if decodeStrict(raw, &input) != nil {
-			send(w, 400, fields{"error": "invalid JSON body"})
-			return
-		}
-		rec, err = a.h.SyncFactory(req.Context(), runtime.FactoryTarget{
-			Repository: input.Repository,
-			Factory:    input.Factory,
-			Ref:        input.Ref,
-			Subdir:     input.Subdir,
-		}, write)
-		if err == nil {
-			if rt := a.h.ByRepo(rec.Repository); rt != nil {
-				if serr := a.sched.sync(rec.Repository, rt); serr != nil {
-					log.Printf("schedule sync %s: %v", rec.Repository, serr)
-				}
-			}
-		}
-	case "POST /v1/factories/{factory}/sync":
-		if len(strings.TrimSpace(string(raw))) > 0 {
-			var empty struct{}
-			if decodeStrict(raw, &empty) != nil {
-				send(w, 400, fields{"error": "invalid JSON body"})
-				return
-			}
-		}
-		rec, err = a.h.ResyncFactory(req.Context(), factoryKey, write)
-		if err == nil {
-			if rt := a.h.ByRepo(rec.Repository); rt != nil {
-				if serr := a.sched.sync(rec.Repository, rt); serr != nil {
-					log.Printf("schedule sync %s: %v", rec.Repository, serr)
-				}
-			}
-		}
-	case "DELETE /v1/factories/{factory}":
-		if len(strings.TrimSpace(string(raw))) > 0 {
-			send(w, 400, fields{"error": "DELETE does not accept a request body"})
-			return
-		}
-		rec, err = a.h.DisableFactory(factoryKey, write)
-		if err == nil {
-			a.sched.remove(rec.Repository)
-		}
-	}
-	if err != nil {
-		if !replay() {
-			problem(w, err)
-		}
-		return
-	}
-	replyFactory(rec)
-}
-
-func (a api) readRun(w http.ResponseWriter, req *http.Request) {
+func (a api) read(w http.ResponseWriter, req *http.Request) {
 	id := req.PathValue("id")
-	db := a.h.Store
+	db := a.rt.Store
 	if id == "" {
 		n := 25
 		if v := req.URL.Query().Get("limit"); v != "" {
@@ -265,37 +86,7 @@ func (a api) readRun(w http.ResponseWriter, req *http.Request) {
 			send(w, 400, fields{"error": "limit must be 1 to 100"})
 			return
 		}
-		filterScope := ""
-		repoQ := req.URL.Query().Get("repository")
-		facQ := req.URL.Query().Get("factory")
-		if repoQ != "" {
-			spec, err := forges.ParseRepo(repoQ)
-			if err != nil {
-				send(w, 400, fields{"error": "invalid repository filter"})
-				return
-			}
-			filterScope = spec.ID()
-		}
-		if facQ != "" {
-			facScope := ""
-			if rt := a.h.ByName(facQ); rt != nil {
-				facScope = rt.Plan.Repository
-				if facScope == "" {
-					facScope = rt.Factory.Name
-				}
-			} else if rec, _, err := a.h.Record(facQ); err == nil {
-				facScope = rec.Repository
-			} else {
-				send(w, 200, fields{"runs": []fields{}, "next": ""})
-				return
-			}
-			if filterScope != "" && filterScope != facScope {
-				send(w, 400, fields{"error": "repository and factory filters refer to different factories"})
-				return
-			}
-			filterScope = facScope
-		}
-		rows, e := db.PageScope(filterScope, req.URL.Query().Get("after"), n+1)
+		rows, e := db.Page(req.URL.Query().Get("after"), n+1)
 		if e != nil {
 			problem(w, e)
 			return
@@ -334,6 +125,9 @@ func (a api) readRun(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	info := summary(r)
+	if r.Repository != "" {
+		info["repository"] = r.Repository
+	}
 	if r.Revision != "" {
 		info["revision"] = r.Revision
 	}
@@ -350,17 +144,51 @@ func (a api) readRun(w http.ResponseWriter, req *http.Request) {
 	info["artifacts"] = files
 	send(w, 200, info)
 }
-
-func (a api) writeRun(w http.ResponseWriter, req *http.Request, actor, op string) {
-	k, raw, ok := readIdempotent(w, req)
-	if !ok {
+func (a api) write(w http.ResponseWriter, req *http.Request, actor, op string) {
+	k := req.Header.Get("Idempotency-Key")
+	if strings.TrimSpace(k) == "" || len(k) > 200 {
+		send(w, 400, fields{"error": "Idempotency-Key required (max 200 bytes)"})
 		return
 	}
-	scope, _ := json.Marshal([]string{a.h.Config.Service.Deployment, actor, op, req.PathValue("id"), req.PathValue("gate"), req.PathValue("factory"), k})
+	raw, err := io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
+	if err != nil {
+		send(w, 413, fields{"error": "body exceeds 1 MiB"})
+		return
+	}
+	var submit struct{ Task, Ref string }
+	type versioned struct{ Version *int }
+	var cancel versioned
+	var decision struct {
+		versioned
+		Answer, Digest string
+	}
+	var publication struct {
+		versioned
+		runtime.PublishOptions
+	}
+	var input any
+	var change *versioned
+	switch op {
+	case "submit":
+		input = &submit
+	case "cancel":
+		input, change = &cancel, &cancel
+	case "approve":
+		input, change = &decision, &decision.versioned
+	case "publish":
+		input, change = &publication, &publication.versioned
+	}
+	d := json.NewDecoder(strings.NewReader(string(raw)))
+	d.DisallowUnknownFields()
+	if d.Decode(input) != nil || d.Decode(new(any)) != io.EOF {
+		send(w, 400, fields{"error": "invalid JSON body"})
+		return
+	}
+	scope, _ := json.Marshal([]string{a.rt.Config.Service.Deployment, actor, op, req.PathValue("id"), req.PathValue("gate"), k})
 	write := &storage.Write{Key: storage.Hash(scope), Actor: actor, Hash: storage.Hash(raw)}
 	accepted := func(v storage.Receipt) { w.Header().Set("Location", "/v1/runs/"+v.ID); send(w, 202, v) }
 	replay := func() bool {
-		v, e := a.h.Store.Replay(write)
+		v, e := a.rt.Store.Replay(write)
 		if errors.Is(e, sql.ErrNoRows) {
 			return false
 		}
@@ -375,71 +203,33 @@ func (a api) writeRun(w http.ResponseWriter, req *http.Request, actor, op string
 		return
 	}
 	var r *storage.Run
-	var err error
 	if op == "submit" {
-		var input struct {
-			Task, Ref, Repository, Factory string
-		}
-		if decodeStrict(raw, &input) != nil || strings.TrimSpace(input.Task) == "" {
-			send(w, 400, fields{"error": "invalid JSON body"})
+		if strings.TrimSpace(submit.Task) == "" {
+			send(w, 400, fields{"error": "supply task and optional ref only"})
 			return
 		}
-		var target *runtime.Runtime
-		target, err = a.h.Resolve(input.Repository, input.Factory)
-		if err == nil {
-			r, err = target.SubmitContext(req.Context(), runtime.Request{Prompt: input.Task, Ref: input.Ref, Write: write})
-		}
+		r, err = a.rt.SubmitContext(req.Context(), runtime.Request{Prompt: submit.Task, Ref: submit.Ref, Write: write})
 	} else {
-		r, err = a.h.Store.Get(req.PathValue("id"))
+		r, err = a.rt.Store.Get(req.PathValue("id"))
 		if err != nil {
 			problem(w, err)
 			return
 		}
-		target := a.h.ForRun(r)
-		switch op {
-		case "cancel":
-			var input struct{ Version *int }
-			if decodeStrict(raw, &input) != nil || input.Version == nil {
-				send(w, 400, fields{"error": "expected version"})
-				return
-			}
-			if r.Version != *input.Version || target == nil {
-				err = storage.Conflict
-			} else {
-				err = target.Cancel(r, write)
-			}
-		case "publish":
-			var input struct {
-				Title, Body, Base string
-				Version           *int
-				Draft             *bool
-			}
-			if decodeStrict(raw, &input) != nil || input.Version == nil {
-				send(w, 400, fields{"error": "expected version"})
-				return
-			}
-			if r.Version != *input.Version || target == nil {
-				err = storage.Conflict
-			} else {
-				_, err = target.PublishRun(req.Context(), r, runtime.PublishOptions{Title: input.Title, Body: input.Body, Base: input.Base, Draft: input.Draft}, write)
-			}
+		if change.Version == nil {
+			send(w, 400, fields{"error": "expected version"})
+			return
+		}
+		switch {
+		case r.Version != *change.Version:
+			err = storage.Conflict
+		case op == "cancel":
+			err = a.rt.Cancel(r, write)
+		case op == "publish":
+			_, err = a.rt.PublishRun(req.Context(), r, publication.PublishOptions, write)
+		case r.GateID != req.PathValue("gate") || r.Reviewed != decision.Digest:
+			err = storage.Conflict
 		default:
-			var input struct {
-				Answer, Digest string
-				Version        *int
-			}
-			if decodeStrict(raw, &input) != nil || input.Version == nil {
-				send(w, 400, fields{"error": "expected version"})
-				return
-			}
-			switch {
-			case r.Version != *input.Version || target == nil:
-				err = storage.Conflict
-			case r.GateID != req.PathValue("gate") || r.Reviewed != input.Digest:
-				err = storage.Conflict
-			default:
-				err = target.Decide(req.Context(), r, input.Answer, write)
-			}
+			err = a.rt.Decide(req.Context(), r, decision.Answer, write)
 		}
 	}
 	if err != nil {

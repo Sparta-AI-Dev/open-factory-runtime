@@ -23,37 +23,6 @@ import (
 // Supported lists the built-in forge adapter identifiers.
 var Supported = []string{"github"}
 
-var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
-
-// Canonical normalizes a repository identity (lowercasing forge, and owner/name for GitHub).
-func Canonical(spec plugin.RepoSpec) (plugin.RepoSpec, error) {
-	spec.Forge = strings.ToLower(strings.TrimSpace(spec.Forge))
-	spec.Owner = strings.TrimSpace(spec.Owner)
-	spec.Name = strings.TrimSpace(spec.Name)
-	spec.Ref = strings.TrimSpace(spec.Ref)
-	if spec.Forge == "" || !validOwner(spec.Owner) || !validName(spec.Name) {
-		return plugin.RepoSpec{}, errors.New("invalid repository identity")
-	}
-	if spec.Forge == "github" {
-		spec.Owner = strings.ToLower(spec.Owner)
-		spec.Name = strings.ToLower(spec.Name)
-	}
-	return spec, nil
-}
-
-// ParseRepo parses and canonicalizes a "<forge>/<owner>/<name>" repository identifier.
-func ParseRepo(id string) (plugin.RepoSpec, error) {
-	parts := strings.Split(strings.TrimSpace(id), "/")
-	if len(parts) < 3 {
-		return plugin.RepoSpec{}, errors.New("invalid repository identity")
-	}
-	return Canonical(plugin.RepoSpec{
-		Forge: parts[0],
-		Owner: strings.Join(parts[1:len(parts)-1], "/"),
-		Name:  parts[len(parts)-1],
-	})
-}
-
 // Allowed reports whether owner/name is authorized by the operator allowlist.
 // An empty allowlist denies every repository (fail-closed).
 func Allowed(forge, owner, name string, allow []string) bool {
@@ -61,7 +30,7 @@ func Allowed(forge, owner, name string, allow []string) bool {
 		return false
 	}
 	target := owner + "/" + name
-	fold := strings.EqualFold(forge, "github")
+	fold := forge == "github"
 	for _, entry := range allow {
 		entry = strings.TrimSpace(entry)
 		if entry == "" || strings.ContainsAny(entry, " \t\r\n?#\\") {
@@ -100,60 +69,39 @@ func validName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.HasPrefix(name, "-") && !strings.ContainsAny(name, "/ \t\r\n?#\\")
 }
 
-// ValidRef reports whether ref is safe to pass as a Git ref or branch prefix.
-func ValidRef(ref string) bool {
+func validRef(ref string) bool {
 	if ref == "" {
 		return true
 	}
 	return !strings.HasPrefix(ref, "-") && !strings.ContainsAny(ref, " \t\r\n\\~^:?*[") && !strings.Contains(ref, "..")
 }
 
-// ValidBranch reports whether ref is empty or a bare branch name (never refs/* or a raw commit SHA).
-func ValidBranch(ref string) bool {
-	if ref == "" {
-		return true
-	}
-	if !ValidRef(ref) || strings.HasPrefix(ref, "refs/") || strings.HasPrefix(ref, "/") || strings.HasSuffix(ref, "/") || ValidCommit(ref) {
-		return false
-	}
-	return true
-}
-
-// ValidCommit reports whether rev is a full lowercase SHA-1 or SHA-256 Git commit ID.
 func ValidCommit(rev string) bool {
 	return (len(rev) == 40 || len(rev) == 64) && strings.Trim(rev, "0123456789abcdef") == ""
 }
 
-func validURL(raw, field string, allowFile bool) error {
+func validEndpoint(raw string, git bool) error {
 	if raw == "" {
 		return nil
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" || u.User != nil {
-		return fmt.Errorf("forge %s must be a URL without embedded credentials", field)
+	if err == nil && git && u.Scheme == "file" && u.Path != "" && u.User == nil {
+		return nil
+	}
+	if err != nil || u.Host == "" || u.User != nil {
+		return errors.New("forge endpoint must be a URL without embedded credentials")
 	}
 	switch u.Scheme {
 	case "https":
-		if u.Host == "" {
-			return fmt.Errorf("forge %s requires a host", field)
-		}
 		return nil
 	case "http":
 		h := strings.ToLower(u.Hostname())
 		if h == "127.0.0.1" || h == "localhost" || h == "::1" {
 			return nil
 		}
-		return fmt.Errorf("non-loopback forge %s requires https", field)
-	case "file":
-		if !allowFile {
-			return fmt.Errorf("unsupported forge %s scheme", field)
-		}
-		if u.Path == "" {
-			return fmt.Errorf("file %s requires a path", field)
-		}
-		return nil
+		return errors.New("non-loopback forge endpoint requires https")
 	default:
-		return fmt.Errorf("unsupported forge %s scheme", field)
+		return errors.New("unsupported forge endpoint scheme")
 	}
 }
 
@@ -169,33 +117,16 @@ type GitHub struct {
 
 // Validate checks static operator configuration without contacting the forge.
 func (g GitHub) Validate() error {
-	if err := validURL(g.BaseURL, "baseUrl", false); err != nil {
+	if err := validEndpoint(g.BaseURL, false); err != nil {
 		return err
 	}
-	if err := validURL(g.GitURL, "gitUrl", true); err != nil {
+	if err := validEndpoint(g.GitURL, true); err != nil {
 		return err
 	}
-	if !ValidBranch(g.DefaultBranch) {
+	if !validRef(g.DefaultBranch) {
 		return errors.New("invalid forge defaultBranch")
 	}
 	return nil
-}
-
-func (g GitHub) checkRepo(spec plugin.RepoSpec) (plugin.RepoSpec, error) {
-	c, err := Canonical(spec)
-	if err != nil {
-		return c, err
-	}
-	if c.Forge != "github" {
-		return c, fmt.Errorf("unsupported forge %q", c.Forge)
-	}
-	if err = g.Validate(); err != nil {
-		return c, err
-	}
-	if !Allowed(c.Forge, c.Owner, c.Name, g.Allow) {
-		return c, fmt.Errorf("repository %s/%s/%s is not authorized by forge allowlist", c.Forge, c.Owner, c.Name)
-	}
-	return c, nil
 }
 
 func (g GitHub) apiBase() string {
@@ -217,7 +148,7 @@ func (g GitHub) httpClient() *http.Client {
 	if g.Client != nil {
 		return g.Client
 	}
-	return defaultHTTPClient
+	return &http.Client{Timeout: 30 * time.Second}
 }
 
 func scrub(s, token string) string {
@@ -286,11 +217,16 @@ func (g GitHub) resolveHeadBranch(ctx context.Context, dir, remoteURL string) (s
 // Fetch resolves a declared repository to an immutable commit SHA and self-contained Git pack.
 func (g GitHub) Fetch(ctx context.Context, spec plugin.RepoSpec) (plugin.SourceSnapshot, error) {
 	var snap plugin.SourceSnapshot
-	c, err := g.checkRepo(spec)
-	if err != nil {
+	if spec.Forge != "github" {
+		return snap, fmt.Errorf("unsupported forge %q", spec.Forge)
+	}
+	if err := g.Validate(); err != nil {
 		return snap, err
 	}
-	if !ValidRef(c.Ref) {
+	if !Allowed(spec.Forge, spec.Owner, spec.Name, g.Allow) {
+		return snap, fmt.Errorf("repository %s/%s/%s is not authorized by forge allowlist", spec.Forge, spec.Owner, spec.Name)
+	}
+	if !validRef(spec.Ref) {
 		return snap, errors.New("invalid repository ref")
 	}
 	dir, err := os.MkdirTemp("", "ofr-fetch-")
@@ -301,8 +237,8 @@ func (g GitHub) Fetch(ctx context.Context, spec plugin.RepoSpec) (plugin.SourceS
 	if _, err = g.git(ctx, dir, "", nil, "init", "--quiet"); err != nil {
 		return snap, err
 	}
-	remoteURL := g.repoURL(c.Owner, c.Name)
-	target := c.Ref
+	remoteURL := g.repoURL(spec.Owner, spec.Name)
+	target := spec.Ref
 	resolvedBranch := ""
 	if target == "" {
 		if g.DefaultBranch != "" {
@@ -342,7 +278,7 @@ func (g GitHub) Fetch(ctx context.Context, spec plugin.RepoSpec) (plugin.SourceS
 		return snap, errors.New("empty source pack")
 	}
 	return plugin.SourceSnapshot{
-		Repository: c.Forge + "/" + c.Owner + "/" + c.Name,
+		Repository: spec.ID(),
 		Revision:   rev,
 		Ref:        resolvedBranch,
 		Pack:       pack,
@@ -352,20 +288,25 @@ func (g GitHub) Fetch(ctx context.Context, spec plugin.RepoSpec) (plugin.SourceS
 // Publish applies a verified patch onto BaseRevision, pushes HeadBranch without force, and opens a GitHub PR.
 func (g GitHub) Publish(ctx context.Context, req plugin.PublishRequest) (plugin.Publication, error) {
 	var pub plugin.Publication
-	c, err := g.checkRepo(req.Repo)
-	if err != nil {
+	if req.Forge != "github" {
+		return pub, fmt.Errorf("unsupported forge %q", req.Forge)
+	}
+	if err := g.Validate(); err != nil {
 		return pub, err
 	}
 	if g.Token == "" {
 		return pub, errors.New("forge token required for publication")
 	}
+	if !Allowed(req.Forge, req.Owner, req.Name, g.Allow) {
+		return pub, fmt.Errorf("repository %s/%s/%s is not authorized by forge allowlist", req.Forge, req.Owner, req.Name)
+	}
 	if !ValidCommit(req.BaseRevision) {
 		return pub, errors.New("invalid base revision")
 	}
-	if req.BaseRef == "" || !ValidRef(req.BaseRef) {
+	if req.BaseRef == "" || !validRef(req.BaseRef) {
 		return pub, errors.New("invalid base branch")
 	}
-	if req.HeadBranch == "" || !ValidRef(req.HeadBranch) || req.HeadBranch == req.BaseRef {
+	if req.HeadBranch == "" || !validRef(req.HeadBranch) || req.HeadBranch == req.BaseRef {
 		return pub, errors.New("invalid head branch")
 	}
 	if strings.TrimSpace(req.Title) == "" {
@@ -418,9 +359,9 @@ func (g GitHub) Publish(ctx context.Context, req plugin.PublishRequest) (plugin.
 		return pub, err
 	}
 	headRev := strings.TrimSpace(string(rawHead))
-	remoteURL := g.repoURL(c.Owner, c.Name)
+	remoteURL := g.repoURL(req.Owner, req.Name)
 	ref := "refs/heads/" + req.HeadBranch
-	// Refuse to reuse or overwrite an existing remote branch (including identical commit SHAs).
+	// Refuse to reuse or overwrite an existing remote branch.
 	existing, err := g.git(ctx, dir, remoteURL, nil, "ls-remote", "--heads", remoteURL, ref)
 	if err != nil {
 		return pub, err
@@ -432,10 +373,10 @@ func (g GitHub) Publish(ctx context.Context, req plugin.PublishRequest) (plugin.
 	if _, err = g.git(ctx, dir, remoteURL, nil, "push", "--quiet", "--force-with-lease="+ref+":", remoteURL, "HEAD:"+ref); err != nil {
 		return pub, err
 	}
-	return g.createPullRequest(ctx, c, req, headRev)
+	return g.createPullRequest(ctx, req, headRev)
 }
 
-func (g GitHub) createPullRequest(ctx context.Context, c plugin.RepoSpec, req plugin.PublishRequest, headRev string) (plugin.Publication, error) {
+func (g GitHub) createPullRequest(ctx context.Context, req plugin.PublishRequest, headRev string) (plugin.Publication, error) {
 	var pub plugin.Publication
 	payload, err := json.Marshal(map[string]any{
 		"title": strings.TrimSpace(req.Title),
@@ -447,7 +388,7 @@ func (g GitHub) createPullRequest(ctx context.Context, c plugin.RepoSpec, req pl
 	if err != nil {
 		return pub, err
 	}
-	endpoint := fmt.Sprintf("%s/repos/%s/%s/pulls", g.apiBase(), url.PathEscape(c.Owner), url.PathEscape(c.Name))
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/pulls", g.apiBase(), url.PathEscape(req.Owner), url.PathEscape(req.Name))
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return pub, err

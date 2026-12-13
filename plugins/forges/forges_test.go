@@ -143,7 +143,10 @@ func TestGitHubFetchAndPublish(t *testing.T) {
 	patch := []byte(runGit(t, patchWork, "diff", "--cached", "--binary", "--no-ext-diff") + "\n")
 
 	pubReq := plugin.PublishRequest{
-		Repo:         plugin.RepoSpec{Forge: "github", Owner: "team", Name: "app"},
+		Repository:   snap.Repository,
+		Forge:        "github",
+		Owner:        "team",
+		Name:         "app",
 		BaseRef:      snap.Ref,
 		BaseRevision: snap.Revision,
 		HeadBranch:   "ofr/run-123",

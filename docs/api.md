@@ -8,24 +8,19 @@ Use loopback for local development and a private TLS proxy for remote clients. K
 
 | Operation | Permission | Request |
 |---|---|---|
-| POST /v1/runs | submit | `{"task":"Plan CSV export"}` with optional `"ref"`, `"repository"` or `"factory"` (required in multi-factory mode). |
-| GET /v1/runs | read | Optional `?limit=25&after=ID`, plus `?repository=` or `?factory=` filter. Use the returned `next` cursor until empty. Maximum 100. |
+| POST /v1/runs | submit | `{"task":"Plan CSV export"}` with optional `"ref"` for forge sources. |
+| GET /v1/runs | read | Optional `?limit=25&after=ID`. Use the returned `next` cursor until empty. Maximum 100. |
 | GET /v1/runs/{id} | read | Returns status, stage, version, artifacts, any pending gate, and repository/publication metadata. |
 | GET /v1/runs/{id}/artifacts/{index} | read | Follow the supplied href to retrieve verified bytes. |
 | POST /v1/runs/{id}/gates/{gate}/decisions | approve | Send version, digest and answer. Use the gate occurrence ID. |
 | POST /v1/runs/{id}/cancel | cancel | `{"version":3}` using the current version. |
 | POST /v1/runs/{id}/publish | publish | `{"version":4}` with optional `title`, `body`, `base` and `draft` to open a PR from the verified patch. |
-| GET /v1/factories | read | Multi-factory mode: list persisted `repository -> factory` registrations. |
-| GET /v1/factories/{factory} | read | Multi-factory mode: inspect one factory registration and its active plan. |
-| POST /v1/factories | admin | Multi-factory mode: register and sync a repo's `.factory/` from its trusted branch (`{"repository":"github/org/app"}`). |
-| POST /v1/factories/{factory}/sync | admin | Multi-factory mode: re-sync an enabled factory from its trusted branch and reload schedules. |
-| DELETE /v1/factories/{factory} | admin | Multi-factory mode: soft-disable a factory, remove active routes/schedules and preserve run history. |
 
 For each POST include a new `Idempotency-Key` of up to 200 bytes. Retry the exact body with that key after a lost response. A successful write returns HTTP 202, a Location and a receipt with id, status and version. Poll for the latest state. Conflicting keys or stale decisions return 409. Invalid inputs return 400, oversized bodies 413, missing or insufficient credentials 401 or 403 and unavailable state or artifacts 503.
 
 ## Webhook intake on the same listener
 
-In single-factory mode, `POST /webhooks/{name}` delivers an event using credentials defined by the factory. In multi-factory mode (`service.multi: true`), per-factory webhooks use `POST /webhooks/{factory}/{name}` and org-wide GitHub webhooks (when `forges.github.webhookSecret` is configured) use `POST /webhooks/github`, verifying `X-Hub-Signature-256` and routing by `repository.full_name` to the persisted 1:1 factory. With the webhook template, a sender can run the same request as the [GitHub Actions job](../examples/ci/notify-service.yaml).
+`POST /webhooks/{name}` delivers an event using credentials defined by the factory. With the webhook template, a sender can run the same request as the [GitHub Actions job](../examples/ci/notify-service.yaml).
 
 ```sh
 curl -fsS "$OFR_URL/webhooks/task" \

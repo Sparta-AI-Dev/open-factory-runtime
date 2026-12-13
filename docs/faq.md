@@ -22,7 +22,7 @@ When the plan selects a forge configured in operator YAML (for example `forges.g
 
 For standalone work, save trusted settings in `~/.ofr/config.yaml` or select a file with `--config`. A new invocation reads the factory and resolves the configured checkout’s current commit. Use `--repo .` when the project changes with your working directory.
 
-For a service, configure storage, clients, secret references and worker infrastructure in the deployment file. The application can then submit many tasks without sending any of those settings. In single-factory mode, the controller serves one loaded factory. In multi-factory mode (`service.multi: true`, see [multi-factory example](../examples/service/multi-factory.yaml)), one controller serves many 1:1 repository-backed factories persisted in SQL (`ofr_factories` + `ofr_snapshots`), routes runs by `repository` or `factory`, and routes org-wide GitHub webhooks via `POST /webhooks/github`. Forge submissions resolve a revision per run. Provisioned snapshots use a fixed revision.
+For a service, configure storage, clients, secret references and worker infrastructure in the deployment file. The application can then submit many tasks without sending any of those settings. The controller serves one loaded factory. Forge submissions resolve a revision per run. Provisioned snapshots use a fixed revision.
 
 With a checkout configured, `ofr storage init --config service.yaml` saves a source snapshot. A single-host service can derive the revision from local `HEAD`. A replaceable service using a checkout requires an explicit `service.revision`. Once provisioned, a service can use the pinned revision without the original checkout.
 

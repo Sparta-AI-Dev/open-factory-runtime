@@ -63,29 +63,13 @@ func (o *cliOptions) startCommand() *cobra.Command {
 		}
 		return nil
 	}
-	c.RunE = func(c *cobra.Command, args []string) error {
-		cfg, err := o.settings()
-		if err != nil {
-			return err
-		}
-		if cfg.IsMulti() {
-			h := runtime.NewHost(cfg)
-			defer h.Close()
-			fmt.Fprintln(os.Stderr, "Starting multi-factory deployment", cfg.Service.Deployment, "listener at", addr)
-			return intake.StartHost(c.Context(), h, addr)
-		}
-		rt, err := runtime.New(o.root, cfg)
-		if err != nil {
-			return err
-		}
-		defer rt.Close()
+	return o.bind(c, func(ctx context.Context, rt *runtime.Runtime, args []string) error {
 		if len(rt.Factory.Automations) == 0 && len(rt.Config.Service.Clients) == 0 {
 			fmt.Fprintln(os.Stderr, "No automations configured. Add a webhook or schedule to receive new tasks.")
 		}
 		fmt.Fprintln(os.Stderr, "Starting", rt.Factory.Name, "listener at", addr)
-		return intake.Start(c.Context(), rt, addr)
-	}
-	return c
+		return intake.Start(ctx, rt, addr)
+	}, configOnly)
 }
 
 func (o *cliOptions) dispatchCommand() *cobra.Command {

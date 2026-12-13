@@ -41,7 +41,7 @@ type SourceSnapshot struct {
 	Pack                      []byte
 }
 type PublishRequest struct {
-	Repo                              RepoSpec
+	Repository, Forge, Owner, Name    string
 	BaseRef, BaseRevision, HeadBranch string
 	Title, Body, RunID                string
 	Draft                             bool

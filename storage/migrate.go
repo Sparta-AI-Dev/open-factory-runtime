@@ -101,7 +101,7 @@ func ImportV1(ctx context.Context, state, art Config, scope string, dst *Store) 
 		if _, e = tx.Exec("INSERT INTO ofr_inputs VALUES($1,$2)", id, r.Prompt); e != nil {
 			return nil, e
 		}
-		if e = record(tx, dst.Scope, &r, "", ""); e != nil {
+		if e = record(tx, &r, "", ""); e != nil {
 			return nil, e
 		}
 	}

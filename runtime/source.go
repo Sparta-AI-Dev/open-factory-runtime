@@ -57,7 +57,7 @@ func declaredRepo(root f.Map) (plugin.RepoSpec, error) {
 	if forge == "" || len(enabledForges) > 0 && !slices.Contains(enabledForges, any(forge)) {
 		return plugin.RepoSpec{}, errors.New("declare an enabled codeForge for the repository")
 	}
-	return forges.Canonical(plugin.RepoSpec{Forge: forge, Owner: f.Str(repo["owner"]), Name: f.Str(repo["name"])})
+	return plugin.RepoSpec{Forge: forge, Owner: f.Str(repo["owner"]), Name: f.Str(repo["name"])}, nil
 }
 
 func branchPrefix(p PublishPolicy) (string, error) {
@@ -65,23 +65,23 @@ func branchPrefix(p PublishPolicy) (string, error) {
 	if prefix == "" {
 		prefix = "ofr/"
 	}
-	if !forges.ValidRef(prefix) {
+	if strings.HasPrefix(prefix, "-") || strings.ContainsAny(prefix, " \t\r\n\\~^:?*[") || strings.Contains(prefix, "..") {
 		return "", errors.New("invalid publish.branchPrefix")
 	}
 	return prefix, nil
 }
 
-func lookupForge(cfg Config, custom map[string]plugin.Forge, secrets plugin.Secrets, name string) (plugin.Forge, ForgeConfig, error) {
-	fc := cfg.Forges[name]
-	if fg := custom[name]; fg != nil {
-		return fg, fc, nil
+func (rt *Runtime) forge(name string) (plugin.Forge, ForgeConfig, error) {
+	fc := rt.Config.Forges[name]
+	if custom := rt.Forges[name]; custom != nil {
+		return custom, fc, nil
 	}
-	if _, ok := cfg.Forges[name]; !ok {
+	if _, ok := rt.Config.Forges[name]; !ok {
 		return nil, fc, fmt.Errorf("forge %q is not configured", name)
 	}
 	token := ""
 	if fc.Token != "" {
-		v, ok := secrets.Lookup(fc.Token)
+		v, ok := rt.Secrets.Lookup(fc.Token)
 		if !ok || v == "" {
 			return nil, fc, fmt.Errorf("missing %s", fc.Token)
 		}
@@ -105,8 +105,8 @@ func lookupForge(cfg Config, custom map[string]plugin.Forge, secrets plugin.Secr
 	}
 }
 
-func resolveAuthorizedForge(cfg Config, custom map[string]plugin.Forge, secrets plugin.Secrets, repo plugin.RepoSpec, publish bool) (plugin.Forge, ForgeConfig, error) {
-	fg, fc, err := lookupForge(cfg, custom, secrets, repo.Forge)
+func (rt *Runtime) authorizedForge(repo plugin.RepoSpec, publish bool) (plugin.Forge, ForgeConfig, error) {
+	fg, fc, err := rt.forge(repo.Forge)
 	if err != nil {
 		return nil, fc, err
 	}
@@ -120,15 +120,11 @@ func resolveAuthorizedForge(cfg Config, custom map[string]plugin.Forge, secrets 
 		if _, err = branchPrefix(fc.Publish); err != nil {
 			return nil, fc, err
 		}
-		if custom[repo.Forge] == nil && fc.Token == "" {
+		if rt.Forges[repo.Forge] == nil && fc.Token == "" {
 			return nil, fc, errors.New("forge token required for publication")
 		}
 	}
 	return fg, fc, nil
-}
-
-func (rt *Runtime) authorizedForge(repo plugin.RepoSpec, publish bool) (plugin.Forge, ForgeConfig, error) {
-	return resolveAuthorizedForge(rt.Config, rt.Forges, rt.Secrets, repo, publish)
 }
 
 func (rt *Runtime) selectSource(p *Plan) error {
@@ -136,17 +132,8 @@ func (rt *Runtime) selectSource(p *Plan) error {
 	if err != nil {
 		return err
 	}
-	if rt.boundRepo.Forge != "" {
-		if repo.Forge != "" && repo.ID() != rt.boundRepo.ID() {
-			return fmt.Errorf("factory repository %s does not match registered repository %s", repo.ID(), rt.boundRepo.ID())
-		}
-		repo = rt.boundRepo
-	}
 	dir, pin := rt.Config.Repository, rt.Config.Service.Revision
 	fc, configured := rt.Config.Forges[repo.Forge]
-	if !configured && rt.Forges[repo.Forge] != nil {
-		configured = true
-	}
 	if repo.Forge != "" {
 		p.repo = repo
 		p.Repository = repo.ID()

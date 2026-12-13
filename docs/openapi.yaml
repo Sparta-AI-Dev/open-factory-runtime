@@ -19,14 +19,6 @@ paths:
           type: integer
           minimum: 1
           maximum: 100
-      - name: repository
-        in: query
-        schema:
-          type: string
-      - name: factory
-        in: query
-        schema:
-          type: string
       responses:
         '200':
           description: OK
@@ -55,10 +47,6 @@ paths:
                 task:
                   type: string
                 ref:
-                  type: string
-                repository:
-                  type: string
-                factory:
                   type: string
               required:
               - task
@@ -237,132 +225,6 @@ paths:
                 $ref: '#/components/schemas/Receipt'
         default:
           description: Request failed
-  /v1/factories:
-    get:
-      operationId: listFactories
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  factories:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/FactoryRecord'
-                required:
-                - factories
-        default:
-          description: Request failed
-    post:
-      operationId: registerFactory
-      parameters:
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          maxLength: 200
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                repository:
-                  type: string
-                factory:
-                  type: string
-                ref:
-                  type: string
-                subdir:
-                  type: string
-              required:
-              - repository
-      responses:
-        '202':
-          description: Accepted
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FactoryRecord'
-        default:
-          description: Request failed
-  /v1/factories/{factory}:
-    get:
-      operationId: getFactory
-      parameters:
-      - name: factory
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  factory:
-                    $ref: '#/components/schemas/FactoryRecord'
-                  plan:
-                    type: object
-                required:
-                - factory
-        default:
-          description: Request failed
-    delete:
-      operationId: disableFactory
-      parameters:
-      - name: factory
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          maxLength: 200
-      responses:
-        '202':
-          description: Accepted
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FactoryRecord'
-        default:
-          description: Request failed
-  /v1/factories/{factory}/sync:
-    post:
-      operationId: syncFactory
-      parameters:
-      - name: factory
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          maxLength: 200
-      responses:
-        '202':
-          description: Accepted
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FactoryRecord'
-        default:
-          description: Request failed
   /webhooks/{name}:
     post:
       operationId: deliverEvent
@@ -406,32 +268,6 @@ components:
       type: http
       scheme: bearer
   schemas:
-    FactoryRecord:
-      type: object
-      properties:
-        repository:
-          type: string
-        factory:
-          type: string
-        ref:
-          type: string
-        revision:
-          type: string
-        digest:
-          type: string
-        subdir:
-          type: string
-        enabled:
-          type: boolean
-        updated:
-          type: string
-      required:
-      - repository
-      - factory
-      - digest
-      - subdir
-      - enabled
-      - updated
     Publication:
       type: object
       properties:

@@ -40,7 +40,6 @@ func (rt *Runtime) SubmitContext(ctx context.Context, req Request) (*storage.Run
 	}
 	fac := rt.Factory
 	r := &storage.Run{
-		Factory:    rt.scope,
 		SourceRef:  rt.source,
 		Write:      req.Write,
 		Prompt:     req.Prompt,

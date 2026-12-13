@@ -6,7 +6,6 @@ import (
 	"errors"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/plugin"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/plugins/agents"
-	"github.com/Sparta-AI-Dev/open-factory-runtime/plugins/forges"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/plugins/runners"
 	"github.com/Sparta-AI-Dev/open-factory-runtime/storage"
 	"net/http"
@@ -108,7 +107,7 @@ func WorkerHandler(tool string) http.Handler {
 func perform(ctx context.Context, q invocation) (result, error) {
 	var res result
 	prog, ok := agents.Programs[q.Agent]
-	if !ok || (q.Revision != "") != (len(q.Pack) != 0) || q.Revision != "" && !forges.ValidCommit(q.Revision) {
+	if !ok || (q.Revision != "") != (len(q.Pack) != 0) || strings.Trim(q.Revision, "0123456789abcdef") != "" {
 		return res, errors.New("unsupported invocation")
 	}
 	d, e := os.MkdirTemp("", "ofr-worker-")
