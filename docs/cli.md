@@ -11,9 +11,7 @@
 | `ofr runs [ID]` | List standalone runs or inspect one. Use `--logs` or `--artifacts` to inspect a run. `ofr runs ID --publish` pushes a branch and opens a pull request using the run’s defaults when publication is enabled. |
 | `ofr resume ID --answer approve` | Answer a waiting local gate. For queued work omit the answer. Use the original plan settings. |
 | `ofr cancel ID` | Request cancellation of a standalone run. |
-| `ofr storage` | Manage init, status, offline migration and abandonment. See [deployment](deployment.md). |
-
-Run `ofr storage --help` to see the four storage actions. Only `storage migrate` accepts `--from` and `--apply`. Only `storage abandon ID` accepts `--reason`. Both require an explicit `--config`.
+| `ofr storage` | Initialize storage with `init`, check it with `status`, or mark an unresolved run as abandoned with `abandon ID --reason TEXT --config PATH`. See [deployment](deployment.md). |
 
 In a fresh directory, `ofr init` creates `.factory/`. Run commands from its parent directory. OFR checks for `factory.yaml` in the working directory first, then in `.factory/`. Use `-f PATH` to select another factory directory.
 

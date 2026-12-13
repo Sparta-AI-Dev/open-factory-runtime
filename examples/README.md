@@ -4,7 +4,7 @@ Run from the repository root with [OFR installed](../docs/install.md). All examp
 
 ## Human approval
 
-Use a fresh copy for a durable example. `init --template` copies factory definitions and leaves existing run history in place. To keep working with older history, follow the [schema v1 migration guide](../docs/deployment.md#upgrade-from-schema-v1).
+Use a fresh copy for a durable example. `init --template` copies factory definitions and leaves existing run history in place.
 
 ```sh
 demo=$(mktemp -d)

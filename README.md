@@ -45,8 +45,6 @@ ofr runs
 
 `ofr init` creates `.factory/` in the current directory. The [default factory](templates/default) simulates four workers with no model key or code edits. Inspect a run with `ofr runs ID --logs` or `ofr runs ID --artifacts`. OFR saves run history, logs and patches in `.runtime/` alongside `.factory/`. Git ignores this generated data.
 
-**Upgrading from schema v1?** Back up your database and files together. Follow the [offline migration guide](docs/deployment.md#upgrade-from-schema-v1) before using existing state.
-
 ## Use a secret
 
 List the secret’s name in `.factory/factory.yaml`.

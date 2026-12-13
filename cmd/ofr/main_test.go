@@ -78,11 +78,18 @@ func TestCommandSurface(t *testing.T) {
 	if strings.Join(names, " ") != "cancel dispatch init plan resume run runs start storage validate" {
 		t.Fatal(names)
 	}
+	var actions []string
+	for _, action := range new(cliOptions).storageCommand().Commands() {
+		actions = append(actions, action.Name())
+	}
+	if strings.Join(actions, " ") != "abandon init status" {
+		t.Fatal(actions)
+	}
 	for _, args := range [][]string{
 		{"start", "--trusted"}, {"resume", "ID", "--ephemeral"}, {"runs", "--logs"}, {"runs", "--publish"},
 		{"runs", "ID", "--logs", "--publish"},
-		{"runs", "ID", "--logs", "--artifacts"}, {"storage", "init", "--apply"},
-		{"storage", "status", "--reason", "x"}, {"storage", "abandon", "ID"}, {"storage", "migrate"},
+		{"runs", "ID", "--logs", "--artifacts"},
+		{"storage", "status", "--reason", "x"}, {"storage", "abandon", "ID"},
 	} {
 		if err := cli(t, args...); err == nil || strings.Contains(err.Error(), "factory.yaml") {
 			t.Fatalf("%v should fail before opening a factory: %v", args, err)

@@ -8,20 +8,6 @@ import (
 	"strings"
 )
 
-func (rt *Runtime) Migrate(ctx context.Context, old Config, apply bool) (map[string]int, error) {
-	if old.Storage.State.Type != "postgres" && old.Storage.State.Path == "" {
-		return nil, errors.New("set source storage.state.path explicitly")
-	}
-	if apply {
-		if rt.Config.Storage.State.Type == "memory" || rt.Config.Storage.Artifacts.Type == "memory" {
-			return nil, errors.New("persistent destination required")
-		}
-		if e := rt.Provision(ctx); e != nil {
-			return nil, e
-		}
-	}
-	return storage.ImportV1(ctx, old.Storage.State, old.Storage.Artifacts, rt.Factory.Name, rt.Store)
-}
 func (rt *Runtime) Abandon(ctx context.Context, id, reason string) error {
 	if strings.TrimSpace(reason) == "" {
 		return errors.New("record the reason with --reason")

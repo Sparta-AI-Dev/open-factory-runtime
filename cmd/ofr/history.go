@@ -112,8 +112,7 @@ func (o *cliOptions) runsCommand() *cobra.Command {
 
 func (o *cliOptions) storageCommand() *cobra.Command {
 	c := &cobra.Command{Use: "storage", GroupID: "tools", Short: "Administer storage"}
-	var from, reason string
-	var apply bool
+	var reason string
 	add := func(use, help string, n int, fn action) *cobra.Command {
 		sub := &cobra.Command{Use: use, Short: help, Args: cobra.ExactArgs(n)}
 		c.AddCommand(o.bind(sub, fn, configOnly))
@@ -123,35 +122,19 @@ func (o *cliOptions) storageCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return o.printValue("schema v2 ready")
+		return o.printValue("storage ready")
 	}
 	add("init", "Provision storage", 0, func(ctx context.Context, rt *runtime.Runtime, _ []string) error { return ready(rt.Provision(ctx)) })
 	add("status", "Check existing storage", 0, func(ctx context.Context, rt *runtime.Runtime, _ []string) error { return ready(rt.Admin(false, true)) })
-	offline := func(*cobra.Command, []string) error {
+	abandon := add("abandon ID", "Record an unresolved attempt as abandoned", 1, func(ctx context.Context, rt *runtime.Runtime, args []string) error {
+		return rt.Abandon(ctx, args[0], reason)
+	})
+	abandon.PreRunE = func(*cobra.Command, []string) error {
 		if o.config == "" {
 			return fmt.Errorf("offline administration requires explicit --config")
 		}
 		return nil
 	}
-	migrate := add("migrate", "Preview or apply a v1 import", 0, func(ctx context.Context, rt *runtime.Runtime, _ []string) error {
-		old, err := runtime.ReadConfig(from)
-		if err != nil {
-			return err
-		}
-		report, err := rt.Migrate(ctx, old, apply)
-		if err != nil {
-			return err
-		}
-		return o.printValue(report)
-	})
-	migrate.PreRunE = offline
-	migrate.Flags().StringVar(&from, "from", "", "v1 source configuration")
-	migrate.MarkFlagRequired("from")
-	migrate.Flags().BoolVar(&apply, "apply", false, "import into an empty destination")
-	abandon := add("abandon ID", "Record an unresolved attempt as abandoned", 1, func(ctx context.Context, rt *runtime.Runtime, args []string) error {
-		return rt.Abandon(ctx, args[0], reason)
-	})
-	abandon.PreRunE = offline
 	abandon.Flags().StringVar(&reason, "reason", "", "operator evidence for abandonment")
 	abandon.MarkFlagRequired("reason")
 	return c

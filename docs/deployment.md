@@ -58,7 +58,7 @@ ofr runs -f examples/hello-world --config "$cfg"
 docker compose -f examples/persistence/postgres/compose.yaml down
 ```
 
-Keep the password for subsequent restarts of this volume. The local-only example uses the bootstrap account. Shared deployments should initialize schema v2 with a migration identity, then grant runtime roles read/write access to OFR tables in an isolated database. Use `storage status` to check schema compatibility. Use a dedicated database for each service deployment. Keep the same factory name when reconnecting to a service store. New service stores bind the artifact marker to both the deployment and factory names. Early v2 stores check the factory against existing runs when available. Names alone are not tenant isolation.
+Keep the password for subsequent restarts of this volume. The local example uses the bootstrap account. For a shared deployment, give each service a dedicated database. Run `ofr storage init` with an account that can create tables, then grant the runtime account read and write access. Use `ofr storage status` to verify the connection. OFR checks both the deployment and factory names when reconnecting.
 
 ## Provider examples
 
@@ -107,17 +107,3 @@ dispatch -f /project/.factory --config /etc/ofr.yaml --provider github --type is
 Have authenticated intake supply a sanitized JSON file and stable delivery ID. Bind a local checkout using --repo when required. Use --trusted only in a job environment designed for that agent and workload. Scope model credentials to the selected adapter. Cloud hosting does not establish compatibility with a managed inference provider. Verify the chosen CLI, provider, region, model and authentication method separately.
 
 For host-managed workers see [Docker images and credentials](containers.md#use-a-coding-agent).
-
-## Upgrade from schema v1
-
-Stop writers and back up the entire v1 database and artifact directory. Finish pending work with the original binary where possible. Unfinished records are imported as abandoned history. The converter preserves run IDs, delivery IDs, event history and verified artifacts for the selected factory. Keep the old backup for legacy effect records.
-
-Use two operator configs with distinct database and artifact destinations. In `old.yaml`, set the original state path and artifact path exactly as previously used, including the original working directory for relative paths. Configure a fresh destination in `new.yaml`. For instance, use `storage: {state: {path: .runtime/v2.db}, artifacts: {path: .runtime/v2-files}}`.
-
-```sh
-ofr storage migrate --from old.yaml --config new.yaml
-ofr storage migrate --from old.yaml --config new.yaml --apply
-ofr storage status --config new.yaml
-```
-
-The first invocation reads the source and verifies files. The second requires an empty target factory scope. Use the same `-f` on all commands when selecting a different factory. Compare the counts and inspect the destination before routing traffic. Keep using the destination config after cutover. Once new requests arrive, reconcile them before reverting to a backup. See [controller recovery](architecture.md#recovery).

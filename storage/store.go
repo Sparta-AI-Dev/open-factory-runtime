@@ -80,7 +80,6 @@ func Hash(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 var Conflict = errors.New("run changed or idempotency key reused, reload before continuing")
 
 const schema = `
-CREATE TABLE IF NOT EXISTS ofr_schema(version INTEGER PRIMARY KEY);
 INSERT INTO ofr_schema VALUES(2) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS ofr_owner(id INTEGER PRIMARY KEY, deployment TEXT NOT NULL, marker TEXT NOT NULL, generation INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS ofr_sources(revision TEXT PRIMARY KEY,ref TEXT NOT NULL);
@@ -219,7 +218,7 @@ func OpenMode(state, art Config, scope, deployment string, create, readonly bool
 		return nil, fmt.Errorf("cannot open initialized store: %w", err)
 	}
 	if v != 2 {
-		return nil, fmt.Errorf("schema v%d unsupported, migrate offline to a separate destination", v)
+		return nil, fmt.Errorf("unsupported storage schema version %d", v)
 	}
 	var actual, marker string
 	if err = db.QueryRow("SELECT deployment,marker FROM ofr_owner WHERE id=1").Scan(&actual, &marker); err != nil {
@@ -234,17 +233,7 @@ func OpenMode(state, art Config, scope, deployment string, create, readonly bool
 			return nil, fmt.Errorf("artifact store identity: %w", err)
 		}
 		if !strings.HasPrefix(string(identity), serviceIdentity(deployment, scope)) {
-			// Early v2 markers only included the deployment. Check existing run ownership.
-			if !strings.HasPrefix(string(identity), deployment+"-") {
-				return nil, errors.New("service factory identity mismatch")
-			}
-			var other bool
-			if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM ofr_runs WHERE scope<>$1)", scope).Scan(&other); err != nil {
-				return nil, err
-			}
-			if other {
-				return nil, errors.New("service factory identity mismatch")
-			}
+			return nil, errors.New("service factory identity mismatch")
 		}
 	}
 	ok = true

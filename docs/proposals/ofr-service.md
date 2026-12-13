@@ -22,7 +22,7 @@ Schedules / authenticated webhooks ───────────────
 
 Start with one organization, one operator-configured factory and checkout, and one active controller per deployment. The API and executor may share a process. Require durable run and artifact storage. Separate deployments can serve different organizations. Shared SaaS tenancy is outside this first design.
 
-**Service mode** owns its store exclusively. Use a dedicated OS account and database permissions or directory ownership to exclude standalone clients. Mark the store as service-managed and make ordinary standalone commands refuse it. Only privileged `storage` administration may access it directly, subject to ownership checks. Status is read-only. Migration and recovery require exclusive offline access. Any future remote CLI must use the authenticated API. In this mode, all triggers, including webhooks and schedules, require restricted disposable workers with scoped credentials, resource limits and enforced network policy. Reject unsafe configurations at startup.
+**Service mode** owns its store exclusively. Use a dedicated OS account and database permissions or directory ownership to exclude standalone clients. Mark the store as service-managed and make ordinary standalone commands refuse it. Only privileged `storage` administration may access it directly, subject to ownership checks. Status is read-only. Recovery requires exclusive offline access. Any future remote CLI must use the authenticated API. In this mode, all triggers, including webhooks and schedules, require restricted disposable workers with scoped credentials, resource limits and enforced network policy. Reject unsafe configurations at startup.
 
 **Standalone mode** keeps separate state and the existing CLI workflow. Direct host execution inherits the host account and remains restricted to explicitly trusted standalone work. A mock worker suffices for API tests.
 
@@ -49,7 +49,7 @@ Use a private TLS endpoint, authenticated service identity and verified delegate
 
 For a CSV export request, the app receives a run ID and can disconnect. OFR asks an architect worker for a plan and saves it. An authorized reviewer can approve that exact plan tomorrow. OFR starts an engineer in a fresh workspace at the pinned commit with the approved inputs. The app retrieves the resulting patch and test report. No agent needs to stay alive overnight.
 
-* **Run** — OFR persists the workflow position, input revision, plan and policy digests, history, decisions and artifact references. Use the existing SQL store with a schema migration. SQLite on a single host or PostgreSQL is sufficient.
+* **Run** — OFR persists the workflow position, input revision, plan and policy digests, history, decisions and artifact references. Use the SQL store. SQLite on a single host or PostgreSQL is sufficient.
 * **Step attempt** — OFR assigns a unique attempt ID and saves the dispatch intent, input hashes, deadline and target before sending anything. The executor claims work by version. Accept a result only for the active attempt, then commit the verified checkpoint, receipt and next workflow state together. Ignore stale completions for advancement.
 * **Provider session** — The adapter records a separate session reference for the attempt. A session can expire without ending the workflow. Persist checkpoints outside the session at each completed step, including routing decisions. A checkpoint includes the base revision, cumulative patch and required outputs. Only advance after verifying these are retrievable.
 
