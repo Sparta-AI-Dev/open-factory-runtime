@@ -7,5 +7,5 @@ service:
       permissions: [read]
 # Service paths are distinct from the standalone database.
 storage:
-  state: {type: sqlite, path: .ofr/monitoring/runtime.db}
-  artifacts: {type: filesystem, path: .ofr/monitoring/artifacts}
+  state: {type: sqlite, path: .runtime/monitoring/runtime.db}
+  artifacts: {type: filesystem, path: .runtime/monitoring/artifacts}

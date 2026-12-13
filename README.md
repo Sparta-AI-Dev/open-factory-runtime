@@ -13,19 +13,29 @@ One Go executable runs tasks locally or serves your application over HTTP using 
 
 ## What do I configure?
 
-The goal is to configure each environment once and change the factory through code review. Today, OFR handles workflow changes this way, but operators still have to connect the factory to source code and compatible workers.
+**Deploy one `.factory/` directory alongside OFR.** The service loads it at startup. One factory can work across many repositories.
 
-| Who                 | What they supply                                                             |
-| ------------------- | ---------------------------------------------------------------------------- |
-| Platform team       | Storage, credentials, access rules and a worker environment.                 |
-| Factory authors     | `.factory/factory.yaml`, worker instructions, skills and automations in Git. |
-| Application or user | A task or event, then any requested approvals.                               |
+| Who                 | What they supply                                                           |
+| ------------------- | -------------------------------------------------------------------------- |
+| Platform team       | Storage, credentials, access rules and a worker environment.               |
+| Factory authors     | One versioned directory with the workflow, worker instructions and skills. |
+| Application or user | A task or event, then any requested approvals.                             |
 
-Use `-f` to select the factory directory. For a single checkout, `--repo .` selects its committed `HEAD`. For several repositories, [declare them together](#work-across-repositories) in the factory.
+The [Open Factory Spec](spec/upstream/SPEC.md#2-directory-layout--identity) defines how the files fit together.
+
+```text
+.factory/
+  factory.yaml                # Repositories, worker defaults and workflow
+  workers/foreman/worker.md   # Required foreman
+  workers/engineer/worker.md  # Additional worker
+  skills/review/SKILL.md      # Optional shared instructions
+```
+
+Run OFR from the directory containing `.factory/`. In Docker, mount the entire folder read-only at `/project/.factory`. The service also requires `--config` for deployment settings such as storage and API clients. See the [Docker deployment example](docs/deployment.md#docker-volume).
 
 ## Try a task locally
 
-[Install OFR](docs/install.md) and Git. To use this checkout before release, run `make build` with Go 1.26+ and add the repository’s `bin` directory to your PATH. In a fresh project, run
+[Install OFR](docs/install.md) and Git. To use this checkout before release, run `make build` with Go 1.26+ and add the repository’s `bin` directory to your PATH. In an empty directory, run
 
 ```sh
 ofr init
@@ -33,9 +43,21 @@ ofr run "Add CSV export to the orders page"
 ofr runs
 ```
 
-The [default factory](templates/default) starts with `repositories: []` and the built-in `mock` harness, simulating the foreman, architect, engineer and reviewer in an empty workspace with no model key and no code edits. Use the printed ID with `ofr runs ID --logs` or `ofr runs ID --artifacts`. Commit the definitions in `.factory/`; embedded SQLite and local files keep private run history in `.factory/.ofr/`. To work on real code, pass `--repo .` for a single checkout or [declare repositories](#work-across-repositories) in `factory.yaml`.
+`ofr init` creates `.factory/` in the current directory. The [default factory](templates/default) simulates four workers with no model key or code edits. Inspect a run with `ofr runs ID --logs` or `ofr runs ID --artifacts`. OFR saves run history, logs and patches in `.runtime/` alongside `.factory/`. Git ignores this generated data.
 
 **Upgrading from schema v1?** Back up your database and files together. Follow the [offline migration guide](docs/deployment.md#upgrade-from-schema-v1) before using existing state.
+
+## Use a secret
+
+List the secret’s name in `.factory/factory.yaml`.
+
+```yaml
+secrets: [PACKAGE_TOKEN]
+```
+
+Set your deployment’s secret manager to supply `OFR_SECRET_PACKAGE_TOKEN` to OFR. Workers that request it receive `PACKAGE_TOKEN`. Run `ofr plan` to check the mapping. No separate `ofr.yaml` is needed for worker secrets. Keep values out of factory files.
+
+[Local, AWS, Azure and Google Cloud examples](docs/secrets.md)
 
 ## Work across repositories
 
@@ -55,10 +77,11 @@ To fetch the client repository when the engineer starts, open `.factory/workers/
 workerRole: implement
 requiredRepos: [{ owner: my-org, name: client }]
 ---
+
 Make focused changes in the workspace.
 ```
 
-In the operator config, authorize the repositories and name the environment variable holding the forge credential.
+In `.runtime/config.yaml`, authorize the repositories and name the environment variable holding the forge credential.
 
 ```yaml
 forges:
@@ -67,13 +90,13 @@ forges:
     token: GITHUB_TOKEN
 ```
 
-Use the usual `ofr plan --config ofr.yaml` and `ofr run --config ofr.yaml "Update the orders API and client"`. OFR fetches each repository once per run when needed. The worker sees `github/my-org/orders/` and `github/my-org/client/` in one workspace. Inspect the pinned commits with `ofr runs ID --config ofr.yaml` and the combined patch with `--artifacts`. [Repository selection and approvals](docs/faq.md#how-does-ofr-know-which-repository-to-work-on)
+Run `ofr plan --config .runtime/config.yaml` and `ofr run --config .runtime/config.yaml "Update the orders API and client"`. OFR fetches each repository once per run when needed. The worker sees `github/my-org/orders/` and `github/my-org/client/` in one workspace. Inspect the pinned commits with `ofr runs ID --config .runtime/config.yaml` and the combined patch with `--artifacts`. [Repository selection and approvals](docs/faq.md#how-does-ofr-know-which-repository-to-work-on)
 
 ## Architecture
 
 ### Where OFR fits in a team’s stack
 
-Your team’s web server owns the product UI, sign-in and access rules. OFR runs as a separate service with its own HTTP listener. It reads the factory, coordinates workers and records decisions. In this AWS example, AgentCore hosts the code that executes a worker.
+Your team’s web server owns the product UI, sign-in and access rules. OFR runs as a separate service with its own HTTP listener. The controller loads one factory definition and uses it for incoming requests. In this AWS example, it fetches source snapshots from GitHub and sends work to AgentCore.
 
 ```mermaid
 flowchart LR
@@ -82,11 +105,12 @@ flowchart LR
         UI --> Web[Web server • Express, Spring or FastAPI]
     end
     subgraph Service[OFR service]
-        HTTP[Private HTTP API] --> Controller[OFS workflow interpreter]
+        Factory["Factory definition · .factory/"] -->|Load at startup| Controller[OFR controller]
+        HTTP[Private HTTP API] --> Controller
         Controller --> Executor[Worker dispatch]
     end
     Web -->|Submit, inspect, approve| HTTP
-    Controller -->|Read| Factory[Factory definitions]
+    GitHub[Source repositories on GitHub] -->|Selected commits| Controller
     Controller <-->|Workflow state| DB[(PostgreSQL)]
     Executor <-->|Source, patches and logs| Objects[(S3)]
     subgraph AWS[Amazon Bedrock AgentCore Runtime]
@@ -155,11 +179,11 @@ Follow the [approval walkthrough](docs/api.md) in the same shell. Stop with `kil
 
 ## Run a real coding agent
 
-From a trusted Git checkout initialized with `ofr init`, supply `CODEX_API_KEY` through the environment and use your own Docker image containing Codex.
+From the directory where you ran `ofr init`, supply `CODEX_API_KEY` through the environment and use your own Docker image containing Codex. Replace `../orders` with the path to a Git checkout.
 
 ```sh
-ofr plan --agent codex --image my-codex:local --repo .
-ofr run --agent codex --image my-codex:local --repo . "Improve the README"
+ofr plan --agent codex --image my-codex:local --repo ../orders
+ofr run --agent codex --image my-codex:local --repo ../orders "Improve the README"
 ofr runs ID --artifacts
 ```
 

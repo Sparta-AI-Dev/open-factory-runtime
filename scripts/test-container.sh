@@ -33,10 +33,6 @@ container() {
 container init --template webhook
 container run "Check the project"
 container runs | grep -q completed
-echo '{}' > "$tmp/config.yaml"
-ofr_test() {
-    ofr --config "$tmp/config.yaml" "$@"
-}
 export OFR_WEBHOOK_TOKEN="$(openssl rand -hex 24)"
 
 # Use a stand-in for the provider CLI so no network or paid account is needed.
@@ -64,9 +60,9 @@ git add README.md
 git -c user.name=Test -c user.email=test@example.invalid commit -qm fixture
 echo uncommitted > README.md
 export CODEX_API_KEY=test-only
-ofr_test run --worker engineer --agent codex --image "$agent" --repo . "edit the README" | grep 'Prepared patch'
+ofr run --worker engineer --agent codex --image "$agent" --repo . "edit the README" | grep 'Prepared patch'
 test "$(cat README.md)" = uncommitted
-grep -r -F '+proposed' .factory/.ofr/artifacts
+grep -r -F '+proposed' .runtime/artifacts
 
 port=${OFR_TEST_PORT:-18087}
 export OFR_API_TOKEN="$(openssl rand -hex 24)"

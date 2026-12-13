@@ -21,9 +21,14 @@ func TestProject(t *testing.T) {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	for _, path := range []string{".factory/factory.yaml", ".factory/.ofr/runtime.db", ".factory/.gitignore"} {
+	for _, path := range []string{".factory/factory.yaml", ".runtime/runtime.db", ".runtime/.gitignore", ".runtime/artifacts"} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{".factory/.runtime", ".factory/.gitignore"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("unexpected generated file in factory: %s", path)
 		}
 	}
 	if err := cli(t, "init"); err == nil {
@@ -92,7 +97,7 @@ func TestCommandSurface(t *testing.T) {
 	if err := cli(t, "storage", "status"); err == nil {
 		t.Fatal("missing store")
 	}
-	if _, err := os.Stat(".factory/.ofr/runtime.db"); !os.IsNotExist(err) {
+	if _, err := os.Stat(".runtime/runtime.db"); !os.IsNotExist(err) {
 		t.Fatal("status created a database")
 	}
 	if err := cli(t, "storage", "init"); err != nil {

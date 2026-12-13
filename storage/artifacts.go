@@ -23,7 +23,7 @@ func (s *Store) ref(id, name string) (string, string, error) {
 	switch c.Type {
 	case "", "filesystem":
 		if c.Path == "" {
-			c.Path = ".ofr/artifacts"
+			c.Path = ".runtime/artifacts"
 		}
 		return filepath.Join(c.Path, id, name), key, nil
 	case "s3":

@@ -8,12 +8,12 @@ Use a fresh copy for a durable example. `init --template` copies factory definit
 
 ```sh
 demo=$(mktemp -d)
-ofr init --template examples/workflows/human-approval -f "$demo/factory"
-ofr run -f "$demo/factory" "Plan a change"
-ofr runs -f "$demo/factory"
+ofr init --template examples/workflows/human-approval -f "$demo/.factory"
+ofr run -f "$demo/.factory" "Plan a change"
+ofr runs -f "$demo/.factory"
 ```
 
-Replace `ID` with the waiting run's ID and run `ofr resume -f "$demo/factory" ID --answer approve`. Use `revise` to request another design first.
+Replace `ID` with the waiting run's ID and run `ofr resume -f "$demo/.factory" ID --answer approve`. Use `revise` to request another design first.
 
 ## Webhook
 

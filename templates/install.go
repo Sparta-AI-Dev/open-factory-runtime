@@ -91,7 +91,7 @@ func cloneTemplate(ctx context.Context, source, ref, dest string) error {
 }
 
 // Only install the standard OFS tree. In particular, leave behind .git,
-// .ofr, local configuration, CI jobs and application files.
+// .runtime, local configuration, CI jobs and application files.
 func stageTemplate(src fs.FS, stage string) error {
 	if info, err := fs.Stat(src, "factory.yaml"); err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("template must contain factory.yaml at its root")
@@ -145,12 +145,6 @@ func install(stage, dest, digest string) (err error) {
 		return err
 	}
 	defer root.Close()
-	// Keep run history private without changing an existing project's ignore rules.
-	if _, err := root.Lstat(".gitignore"); os.IsNotExist(err) {
-		if err := os.WriteFile(filepath.Join(stage, ".gitignore"), []byte("/.ofr/\n"), 0644); err != nil {
-			return err
-		}
-	}
 	var created []string
 	defer func() {
 		if err != nil {

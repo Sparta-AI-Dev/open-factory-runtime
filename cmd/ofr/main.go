@@ -91,19 +91,10 @@ func (o *cliOptions) printValue(x any) error {
 }
 
 func (o *cliOptions) settings() (runtime.Config, error) {
-	config := o.config
-	if config == "" {
-		home, _ := os.UserHomeDir()
-		p := filepath.Join(home, ".ofr", "config.yaml")
-		if _, err := os.Stat(p); err == nil {
-			config = p
-		}
-	}
-
-	if config == "" {
+	if o.config == "" {
 		return runtime.Config{}, nil
 	}
-	return runtime.ReadConfig(config)
+	return runtime.ReadConfig(o.config)
 }
 
 type action func(context.Context, *runtime.Runtime, []string) error

@@ -18,7 +18,7 @@ A complete restart would spend effort recreating validation and packaging. Addin
 
 **Crash reproduction.** I killed a disposable OFR process after its local stub worker acknowledged startup. The stub wrote a completion marker after OFR exited. The reopened SQLite database passed its integrity check and still reported a running run with a started effect. OFR had saved the truth it knew before the crash. Retrying that effect could perform the same work twice. This exercised process loss only.
 
-**Local recovery simulation.** With OFR stopped at a mock gate, I copied the complete `.ofr` directory and moved the original installation offline. A fresh directory with the same binary and factory showed no runs. A second fresh directory with the saved state showed the original waiting run, could read the prior log and completed the same run ID on approval. This demonstrates a local restore from a consistent copy. A real server destruction test is still required.
+**Local recovery simulation.** With OFR stopped at a mock gate, I copied the complete local state directory and moved the original installation offline. A fresh directory with the same binary and factory showed no runs. A second fresh directory with the saved state showed the original waiting run, could read the prior log and completed the same run ID on approval. This demonstrates a local restore from a consistent copy. A real server destruction test is still required.
 
 ## Target design
 
@@ -28,7 +28,7 @@ Ship SQLite **inside** the executable. No database daemon, broker or installer i
 
 | Deployment | Workflow state | Checkpoints and artifacts | Loss boundary |
 |---|---|---|---|
-| Standalone default | Embedded SQLite at `<factory>/.ofr/runtime.db` | `<factory>/.ofr/artifacts/` | Losing the local data directory loses unbacked runs. |
+| Standalone default | Embedded SQLite at `<project>/.runtime/runtime.db` | `<project>/.runtime/artifacts/` | Losing the local data directory loses unbacked runs. |
 | Explicit single-host service | SQLite on retained local disk under a service account | Dedicated retained directory | Restart on the same intact storage. Restore backups after disk loss. |
 | Replaceable service hosts | Operator-provided PostgreSQL, for example Amazon RDS | External verified object storage, initially S3 | Rebuild the controller from deployment configuration, database and objects. |
 | Disposable tests | In-memory state | Temporary files or memory | No recovery or durable approvals. |

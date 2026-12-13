@@ -7,5 +7,5 @@ service:
       permissions: [submit, read, approve, cancel]
 # Service paths are distinct from the standalone database.
 storage:
-  state: {type: sqlite, path: .ofr/service/runtime.db}
-  artifacts: {type: filesystem, path: .ofr/service/artifacts}
+  state: {type: sqlite, path: .runtime/service/runtime.db}
+  artifacts: {type: filesystem, path: .runtime/service/artifacts}

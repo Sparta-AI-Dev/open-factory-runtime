@@ -1,6 +1,8 @@
 # Run OFR with Docker
 
-Choose where the CLI lives. For some CI jobs the CLI itself belongs in a container. For an event listener, run the CLI on the Docker host and let it start a fresh container for each worker.
+For a service behind a web application, mount the complete `.factory/` directory alongside OFR. The [Compose walkthrough](deployment.md#docker-volume) mounts the definition at `/project/.factory` and uses `--config /config.yaml` for service settings and `/data` for persistent state. You can also copy the definition into your own image. Restart the service to load a changed definition.
+
+The following standalone examples mount a project at `/project`, the image’s working directory. To launch a separate Docker container for each worker, run OFR on the Docker host.
 
 ## Put OFR in a container
 

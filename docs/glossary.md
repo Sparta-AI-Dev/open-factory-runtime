@@ -7,13 +7,16 @@ For a request like “Add CSV export,” the **factory** describes who should wo
 | Software factory | A team of workers and the workflow they follow to produce software. |
 | Factory as Code | Declaring the factory in version-controlled files so a team can review, reproduce and run it across environments. |
 | Open Factory Spec (OFS) | The portable file format for the factory. See the [pinned specification](../spec/upstream/SPEC.md). |
-| Factory definition | The files under a factory root, usually `.factory/`, including `factory.yaml` and worker instructions. |
+| Factory definition | The files deployed together in `.factory/`, including `factory.yaml`, worker files and any skills, automations or other OFS resources. |
+| Factory root | The directory containing `factory.yaml`, normally `.factory/`. OFR resolves worker and resource paths relative to it. |
+| Deployment configuration | The file passed to `ofr start --config` that sets service identity, API permissions, storage and other environment settings. |
 | Forge | A code hosting service. The built-in GitHub adapter fetches repositories authorized by the operator. |
-| Repository | A source declared in `factory.yaml` by owner, name and forge. One factory can declare many repositories. |
+| Repository | A source of code for workers to edit. One factory can target many repositories without adding factory files to them. |
 | Deferred repository | A repository marked `deferred: true`. OFR waits until a worker or automation requests it through `requiredRepos`. |
 | Source snapshot | A saved copy of a specific Git commit. Each fetched repository has its own snapshot for the run. |
 | Blueprint | A workflow with a start, named stages, ordered transitions and an end. A stage can contain another scope. |
 | Foreman | The worker responsible for the root scope. |
+| Worker secret | A named value the deployment supplies to a worker. For example, OFR maps `OFR_SECRET_PACKAGE_TOKEN` to `PACKAGE_TOKEN`. See [worker secrets](secrets.md). |
 | Worker | A named role with instructions and execution settings, such as an engineer. |
 | Skill | Reusable instructions shared by a factory or specific to a worker. |
 | Automation | A binding between a trigger and work to perform. |

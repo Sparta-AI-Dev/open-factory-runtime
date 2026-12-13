@@ -342,6 +342,11 @@ func (rt *Runtime) drive(ctx context.Context, r *storage.Run) error {
 			out, err = b.agent.Run(ctx, plugin.Request{Prompt: prompt, Workspace: w.dir, Secrets: b.env, Model: b.model})
 		}
 		if err != nil {
+			for _, secret := range b.env {
+				if secret != "" && strings.Contains(err.Error(), secret) {
+					return errors.New("worker failed (credential redacted)")
+				}
+			}
 			return err
 		}
 		if len(out) > 1<<20 {

@@ -50,7 +50,6 @@ type Config struct {
 	Agents                             map[string]struct{ Command, Credential string }
 	Forges                             map[string]ForgeConfig `yaml:"forges"`
 	Storage                            struct{ State, Artifacts storage.Config }
-	Secrets                            []string
 }
 type Runtime struct {
 	source     string
@@ -106,11 +105,19 @@ func New(dir string, cfg Config) (*Runtime, error) {
 	if e != nil {
 		return nil, e
 	}
+	// A .factory directory holds only the definition. Standalone projects
+	// with factory.yaml at their root keep their own local state there.
+	project := filepath.Clean(dir)
+	if abs, err := filepath.Abs(project); err != nil {
+		return nil, err
+	} else if filepath.Base(abs) == ".factory" {
+		project = filepath.Join(project, "..")
+	}
 	if cfg.Storage.State.Path == "" {
-		cfg.Storage.State.Path = filepath.Join(dir, ".ofr/runtime.db")
+		cfg.Storage.State.Path = filepath.Join(project, ".runtime/runtime.db")
 	}
 	if cfg.Storage.Artifacts.Path == "" {
-		cfg.Storage.Artifacts.Path = filepath.Join(dir, ".ofr/artifacts")
+		cfg.Storage.Artifacts.Path = filepath.Join(project, ".runtime/artifacts")
 	}
 	if cfg.Storage.State.Type == "memory" && cfg.Storage.Artifacts.Type == "" {
 		cfg.Storage.Artifacts.Type = "memory"
@@ -328,33 +335,35 @@ func (rt *Runtime) binding(worker, automation string) (binding, error) {
 		key = agents.Credentials[b.name]
 	}
 	auth := f.Obj(h["auth"])
-	if key != "" && auth["source"] != "secret" {
+	for _, item := range f.List(m["secrets"]) {
+		name := f.Str(item)
+		value, err := rt.workerSecret(name)
+		if err != nil {
+			return b, err
+		}
+		b.env[name] = value
+	}
+	if key != "" && rt.controllerCredential(key) {
+		return b, fmt.Errorf("controller credential %s cannot authenticate a worker", key)
+	}
+	if auth["source"] == "secret" {
+		if key == "" {
+			return b, fmt.Errorf("no credential variable for %s", b.name)
+		}
+		name := f.Str(auth["secretName"])
+		if b.env[key] != "" && name != key {
+			return b, fmt.Errorf("conflicting secret for %s", key)
+		}
+		value, err := rt.workerSecret(name)
+		if err != nil {
+			return b, err
+		}
+		b.env[key] = value
+	} else if key != "" && b.env[key] == "" {
 		if v, ok := rt.Secrets.Lookup(key); ok && v != "" {
 			b.env[key] = v
 		} else if auth != nil || image != "" {
 			return b, fmt.Errorf("missing %s", key)
-		}
-	}
-	add := func(src, dest string) error {
-		for _, allowed := range c.Secrets {
-			if allowed == src && dest != "" {
-				if v, ok := rt.Secrets.Lookup(src); ok && v != "" {
-					b.env[dest] = v
-					return nil
-				}
-			}
-		}
-		return fmt.Errorf("unavailable or unauthorized secret %s", src)
-	}
-	if auth["source"] == "secret" {
-		if e := add(f.Str(auth["secretName"]), key); e != nil {
-			return b, e
-		}
-	}
-	for _, item := range f.List(m["secrets"]) {
-		s := f.Str(item)
-		if e := add(s, s); e != nil {
-			return b, e
 		}
 	}
 	return b, nil

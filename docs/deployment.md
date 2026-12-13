@@ -1,6 +1,8 @@
 # Persistence and execution
 
-For one host, start with [the CLI and Docker](containers.md#listen-on-one-host) and keep the default SQLite store. The optional examples below assume [OFR is installed](install.md) and you are in the root of this repository. All examples use the offline factory unless stated otherwise. Set an explicit `--config` for operator settings. Paths in deployment files are relative to the process working directory. The default state directory is relative to the factory.
+For one host, start with [the CLI and Docker](containers.md#listen-on-one-host) and keep the default SQLite store. The optional examples below assume [OFR is installed](install.md) and you are in the root of this repository. All examples use the offline factory unless stated otherwise. Set an explicit `--config` for operator settings. Paths in deployment files are relative to the process working directory. By default, OFR stores the SQLite database and artifacts in `.runtime/` beside `.factory/`. When a project has `factory.yaml` directly at its root, `.runtime/` sits beside that file.
+
+See [worker secrets](secrets.md) for environment mappings from AWS Secrets Manager, Azure Key Vault and Google Secret Manager.
 
 ## Local SQLite
 
@@ -10,16 +12,26 @@ ofr runs -f examples/hello-world
 ofr storage status -f examples/hello-world
 ```
 
-State lives under `examples/hello-world/.ofr`. Run `ofr runs ID --artifacts -f examples/hello-world` for the stored log paths. To use a shared location on one machine add `--config examples/persistence/local/ofr.yaml` to each command. Back up the database and files together while OFR is stopped. Keep SQLite on local disk.
+State lives under `examples/hello-world/.runtime`. Run `ofr runs ID --artifacts -f examples/hello-world` for the stored log paths. To use a shared location on one machine add `--config examples/persistence/local/ofr.yaml` to each command. Back up the database and files together while OFR is stopped. Keep SQLite on local disk.
 
 ## Docker volume
+
+The [Compose example](../examples/persistence/docker/compose.yaml) runs one OFR service. The container starts in `/project`, where OFR finds `.factory/` automatically. The mounts keep three kinds of files separate.
+
+| Container path | Purpose |
+|---|---|
+| `/project/.factory` | The complete [factory definition](../examples/triggers/webhook), mounted read-only. OFR loads `factory.yaml` and the worker, webhook and automation files at startup. |
+| `/config.yaml` | Read-only [deployment settings](../examples/persistence/docker/ofr.yaml) selected by `--config`. |
+| `/data` | Writable volume for SQLite and artifacts. Set both paths explicitly when the factory directory is read-only. |
+
+This example uses a mock worker and an empty workspace. To work on source repositories, [declare them in the factory](../README.md#work-across-repositories) and authorize the forge in the deployment settings. The controller fetches the code separately.
 
 ```sh
 export MONITORING_TOKEN="$(openssl rand -hex 24)"
 export COMPOSE_FILE=examples/persistence/docker/compose.yaml
 export OFR_API_TOKEN="$(openssl rand -hex 32)"
 docker compose build
-docker compose run --rm ofr storage init -f /factory --config /config.yaml
+docker compose run --rm ofr storage init --config /config.yaml
 docker compose up -d
 curl --retry 5 --retry-all-errors -fsS localhost:8080/webhooks/monitoring \
   -H "Authorization: Bearer $MONITORING_TOKEN" \
@@ -86,10 +98,10 @@ For teardown remove disposable test objects, check backups, then use `terraform 
 
 ## One execution per job
 
-Build a job image containing the OFR binary, Git, factory, agent executable and chosen storage CLI. The supplied Dockerfile includes Git and OFR only. Run the task as an unprivileged user with a writable temporary directory and a read-only operator config. For ECS RunTask, Azure Container Apps Jobs or Cloud Run Jobs pass the same command arguments to the ofr entrypoint.
+Build a job image containing the OFR binary, Git, the `.factory/` directory under `/project`, the agent executable and chosen storage CLI. The supplied Dockerfile includes Git and OFR only. Run the task as an unprivileged user with a writable temporary directory and a read-only operator config. For ECS RunTask, Azure Container Apps Jobs or Cloud Run Jobs pass the same command arguments to the ofr entrypoint.
 
 ```text
-dispatch -f /factory --config /etc/ofr.yaml --provider github --type issue_opened --event /input/event.json --delivery UNIQUE_EVENT_ID --trusted
+dispatch -f /project/.factory --config /etc/ofr.yaml --provider github --type issue_opened --event /input/event.json --delivery UNIQUE_EVENT_ID --trusted
 ```
 
 Have authenticated intake supply a sanitized JSON file and stable delivery ID. Bind a local checkout using --repo when required. Use --trusted only in a job environment designed for that agent and workload. Scope model credentials to the selected adapter. Cloud hosting does not establish compatibility with a managed inference provider. Verify the chosen CLI, provider, region, model and authentication method separately.
@@ -100,7 +112,7 @@ For host-managed workers see [Docker images and credentials](containers.md#use-a
 
 Stop writers and back up the entire v1 database and artifact directory. Finish pending work with the original binary where possible. Unfinished records are imported as abandoned history. The converter preserves run IDs, delivery IDs, event history and verified artifacts for the selected factory. Keep the old backup for legacy effect records.
 
-Use two operator configs with distinct database and artifact destinations. In `old.yaml`, set the original state path and artifact path exactly as previously used, including the original working directory for relative paths. Configure a fresh destination in `new.yaml`. For instance, use `storage: {state: {path: .ofr/v2.db}, artifacts: {path: .ofr/v2-files}}`.
+Use two operator configs with distinct database and artifact destinations. In `old.yaml`, set the original state path and artifact path exactly as previously used, including the original working directory for relative paths. Configure a fresh destination in `new.yaml`. For instance, use `storage: {state: {path: .runtime/v2.db}, artifacts: {path: .runtime/v2-files}}`.
 
 ```sh
 ofr storage migrate --from old.yaml --config new.yaml

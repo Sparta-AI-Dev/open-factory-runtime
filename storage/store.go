@@ -95,6 +95,28 @@ CREATE TABLE IF NOT EXISTS ofr_segments(run TEXT,version INTEGER,body TEXT,PRIMA
 CREATE TABLE IF NOT EXISTS ofr_attempts(id TEXT PRIMARY KEY,run TEXT,step INTEGER,session TEXT,target TEXT,input TEXT,deadline BIGINT,status TEXT,checkpoint TEXT,UNIQUE(run,step));
 CREATE TABLE IF NOT EXISTS ofr_receipts(scope TEXT,keyhash TEXT,request TEXT,response TEXT,PRIMARY KEY(scope,keyhash));`
 
+// Ignore generated state without modifying the project's Git rules.
+func makeStateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	if filepath.Base(dir) != ".runtime" {
+		return nil
+	}
+	f, err := os.OpenFile(filepath.Join(dir, ".gitignore"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if os.IsExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString("*\n"); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
 func connect(state Config, create, readonly bool) (*sql.DB, error) {
 	driver, dsn := "sqlite", state.Path
 	switch state.Type {
@@ -102,10 +124,10 @@ func connect(state Config, create, readonly bool) (*sql.DB, error) {
 		dsn = ":memory:"
 	case "sqlite", "":
 		if dsn == "" {
-			dsn = ".ofr/runtime.db"
+			dsn = ".runtime/runtime.db"
 		}
 		if create {
-			if err := os.MkdirAll(filepath.Dir(dsn), 0700); err != nil {
+			if err := makeStateDir(filepath.Dir(dsn)); err != nil {
 				return nil, err
 			}
 		}

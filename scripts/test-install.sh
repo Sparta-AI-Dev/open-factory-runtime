@@ -21,7 +21,7 @@ test -f .factory/factory.yaml
 ofr validate
 ofr run "Test installation"
 ofr runs | grep -q completed
-git check-ignore -q .factory/.ofr/runtime.db
+git check-ignore -q .runtime/runtime.db
 ofr init --template webhook -f listener
 echo '{"task":"check setup"}' | ofr dispatch -f listener --provider webhook --type task --event - --delivery check-1 >/dev/null
 ofr runs -f listener | grep -q completed

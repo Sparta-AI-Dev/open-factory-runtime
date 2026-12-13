@@ -53,7 +53,7 @@ func TestLocalTemplate(t *testing.T) {
 	}
 	write(t, filepath.Join(src, "workers/foreman/worker.md"), "---\nworkerRole: foreman\n---\nCustom instructions.")
 	write(t, filepath.Join(src, "skills/checks/SKILL.md"), "Review changes")
-	for _, name := range []string{".ofr/runtime.db", ".github/workflows/release.yml", ".git/config", "workers/foreman/.env", "ofr.yaml", "README.md"} {
+	for _, name := range []string{".runtime/runtime.db", ".github/workflows/release.yml", ".git/config", "workers/foreman/.env", "ofr.yaml", "README.md"} {
 		write(t, filepath.Join(src, name), "private")
 	}
 	write(t, filepath.Join(dest, "README.md"), "existing project")
@@ -67,7 +67,7 @@ func TestLocalTemplate(t *testing.T) {
 	if got.Workers["foreman"].Body != "Custom instructions." || len(got.Workers) != 1 || len(got.Automations) != 1 || len(got.Webhooks) != 1 || len(got.Skills) != 1 {
 		t.Fatalf("incomplete copy: %+v", got)
 	}
-	for _, name := range []string{".ofr", ".github", ".git", "workers/foreman/.env", "ofr.yaml"} {
+	for _, name := range []string{".runtime", ".github", ".git", "workers/foreman/.env", "ofr.yaml"} {
 		if _, err := os.Lstat(filepath.Join(dest, name)); !os.IsNotExist(err) {
 			t.Errorf("unexpected file %s", name)
 		}

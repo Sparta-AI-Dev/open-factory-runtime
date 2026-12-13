@@ -15,7 +15,9 @@
 
 Run `ofr storage --help` to see the four storage actions. Only `storage migrate` accepts `--from` and `--apply`. Only `storage abandon ID` accepts `--reason`. Both require an explicit `--config`.
 
-Use `-f PATH` to select the factory. Use `--config FILE` for trusted operator settings and `--json` for scripts. The service requires an explicit config. Service runs use the [HTTP API](api.md). Only standalone run and dispatch support `--ephemeral` and only without gates.
+In a fresh directory, `ofr init` creates `.factory/`. Run commands from its parent directory. OFR checks for `factory.yaml` in the working directory first, then in `.factory/`. Use `-f PATH` to select another factory directory.
+
+Use `--config FILE` for trusted operator settings and `--json` for scripts. The service requires an explicit config. Service runs use the [HTTP API](api.md). Only standalone run and dispatch support `--ephemeral` and only without gates.
 
 ## Moving from the previous CLI
 

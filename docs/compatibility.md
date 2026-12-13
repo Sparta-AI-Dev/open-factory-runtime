@@ -23,7 +23,9 @@ Use `validate` to check syntax and invariants and `plan` to see detected executi
 
 ## Operator configuration
 
-Select `--config PATH` explicitly or use `~/.ofr/config.yaml`. OFR does not auto-execute configuration from a factory. For model shorthand set `agent: codex`. An explicit harness wins unless `--agent` is supplied. Overrides that would switch a pinned model or auth binding are rejected.
+OFR reads deployment settings only from the file you select with `--config PATH`. For example, save local settings in `.runtime/config.yaml` and run `ofr plan --config .runtime/config.yaml`. Choose a file you trust because it can specify commands to run on your host. Keep secret values in the environment.
+
+For model shorthand set `agent: codex`. An explicit harness wins unless `--agent` is supplied. Overrides that would switch a pinned model or auth binding are rejected.
 
 ```yaml
 agent: codex
@@ -40,9 +42,8 @@ forges:
       draft: true
       branchPrefix: ofr/
       requireApproval: true
-secrets: [TEAM_CODEX_KEY]
 ```
 
 With `requireApproval: true`, the latest human gate answer must be `approve`. This can be a plan approval before the final patch exists.
 
-Named secrets and forge scopes require an operator allowlist. Forge tokens remain strictly in the controller and are never passed to workers. Agent credential variables are scoped to the selected adapter. Select a worker image with `--image IMAGE` or `image: IMAGE` in the operator file. Docker execution expects the credential variable and agent executable in the configured environment and image respectively. For webhooks set the declared secretName in the listener environment. Do not place values in YAML.
+Declare [worker secret names](secrets.md) in the factory and supply `OFR_SECRET_<name>` in the environment. Forge access requires an operator allowlist. Forge tokens remain strictly in the controller and are never passed to workers. Agent credential variables are scoped to the selected adapter. Select a worker image with `--image IMAGE` or `image: IMAGE` in the operator file. Docker execution expects the credential variable and agent executable in the configured environment and image respectively. For webhooks set the declared secretName in the listener environment. Do not place values in YAML.

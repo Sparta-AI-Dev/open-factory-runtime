@@ -4,9 +4,15 @@
 
 ### What is OFR, and how is it different from running Claude Code, Codex, or Antigravity CLI directly?
 
-Coding CLIs like Claude Code, Codex, Antigravity CLI, and OpenCode run a single agent session in your terminal. OFR sits above them as a **Factory as Code** control plane: you declare a team of roles (`foreman`, `architect`, `engineer`, `reviewer`), prompts, skills, stage handoffs, human approval gates, and triggers in version-controlled `.factory/` files using the [Open Factory Spec (OFS)](../spec/upstream/SPEC.md).
+Coding CLIs like Claude Code, Codex, Antigravity CLI, and OpenCode run a single agent session in your terminal. OFR sits above them as a **Factory as Code** control plane: you declare a team of roles (`foreman`, `architect`, `engineer`, `reviewer`), prompts, skills, stage handoffs, human approval gates, and triggers in a version-controlled factory directory using the [Open Factory Spec (OFS)](../spec/upstream/SPEC.md).
 
 OFR coordinates the workflow, gives each run a clean temporary Git snapshot, records logs and patches, and runs the same factory definition locally, in CI, or behind an HTTP API.
+
+### Does every repository need a `.factory/` folder?
+
+No. Deploy one [`.factory/` directory](../README.md#what-do-i-configure) with OFR. It contains `factory.yaml`, worker instructions and optional resources such as skills and automations.
+
+List the repositories workers can edit under `repositories` in `.factory/factory.yaml`. Restart the service to load changes to the factory. A changed workflow can block pending runs.
 
 ### How do I try OFR locally in 2 minutes?
 
@@ -18,13 +24,13 @@ ofr run "Add CSV export to the orders page"
 ofr runs
 ```
 
-`ofr init` creates a 4-worker `.factory/` team using the built-in `mock` harness so you can inspect handoffs, logs (`ofr runs ID --logs`), and artifacts (`ofr runs ID --artifacts`) with zero model cost and no file edits. Commit `.factory/` to share the definition; local run history stays private in `.factory/.ofr/`.
+`ofr init` creates `.factory/` in the current directory. Four simulated workers run without editing code or calling a model. Inspect the result with `ofr runs ID --logs` or `ofr runs ID --artifacts`. Keep the local history in `.runtime/` out of Git.
 
 ### What does OFR cost, and what runs locally vs. in Docker vs. in the cloud?
 
 OFR is free, open-source ([Apache-2.0](../LICENSE)), and self-hosted—no Sparta account or hosted control plane is required.
 
-- **Local (default):** One Go executable with embedded SQLite and local artifact files under `.factory/.ofr/`. Free with `mock`; with real agents you pay only your model provider.
+- **Local (default):** One Go executable with embedded SQLite and local artifact files under `.runtime/`. Free with `mock`; with real agents you pay only your model provider.
 - **Docker (optional):** Isolate each worker in a container (`--image`) or run the `ofr` CLI itself in Docker ([container guide](containers.md)).
 - **Cloud (optional):** Point `--config` at PostgreSQL plus S3, Azure Blob, or GCS ([deployment guide](deployment.md)), and optionally use the experimental [AWS Bedrock AgentCore worker](architecture.md#agentcore-pilot). Any cloud infrastructure or inference charges remain on your own accounts.
 
@@ -55,11 +61,15 @@ Run `ofr plan` first to check bindings and missing prerequisites before spending
   ```
 - **On your host (`--trusted`):** Install and authenticate the CLI locally (`codex`, `claude`, `agy`, or `opencode`), then pass `--trusted --repo .` (see the [agent examples](../examples/agents/claude-code)). Only use `--trusted` on repositories you trust—it inherits your local account permissions.
 
-To avoid repeating flags, save defaults (`agent`, `image`, custom paths, secret allowlists) in `~/.ofr/config.yaml` or a `--config` file ([operator configuration](compatibility.md#operator-configuration)).
+You can save defaults such as `agent`, `image` and storage paths in [`.runtime/config.yaml`](compatibility.md#operator-configuration). Pass `--config .runtime/config.yaml` to use them.
+
+### Do I need an operator file for worker secrets?
+
+No. Declare `secrets: [PACKAGE_TOKEN]` in `.factory/factory.yaml` and inject `OFR_SECRET_PACKAGE_TOKEN` into OFR. The worker receives `PACKAGE_TOKEN`. See [worker secrets](secrets.md) for local setup and cloud examples.
 
 ### How do I customize the team, prompts, skills, and human approval gates?
 
-Edit the files under `.factory/` and verify them offline with `ofr validate`:
+Edit the files under `.factory/`, then run `ofr validate` from its parent directory.
 
 - **Workflow and roles:** Edit `.factory/factory.yaml` to change stages, `blueprint` routing, or `workerDefaults`. Every factory must declare exactly one `foreman`.
 - **Worker instructions:** Edit `.factory/workers/<name>/worker.md`—write the prompt in Markdown, and put per-worker settings like `harness` or `requiredRepos` in the YAML header between the `---` lines at the top of the file.
@@ -71,12 +81,12 @@ Edit the files under `.factory/` and verify them offline with `ofr validate`:
 
 ### How does OFR know which repository to work on?
 
-`-f` selects the factory directory (default `.factory`, or `.` when `factory.yaml` sits in the current folder). The `repositories` list in `factory.yaml` declares which code belongs to the factory:
+The `repositories` list in `.factory/factory.yaml` determines which code OFR uses.
 
 | Declaration in `factory.yaml` | Source selection |
 |---|---|
 | `repositories: []` | Empty workspace unless you pass `--repo PATH` or a provisioned snapshot. |
-| One repository | Uses `--repo PATH`, a matching checkout containing `.factory/` (preferred in standalone mode), a pinned service snapshot, or an authorized forge (preferred in service mode). |
+| One repository | Uses `--repo PATH`, a matching checkout containing the factory directory (preferred in standalone mode), a pinned service snapshot, or an authorized forge (preferred in service mode). |
 | Multiple or `deferred: true` repositories | Fetches authorized GitHub snapshots into separate `forge/owner/name/` paths in one shared workspace. |
 
 Key rules to know:
@@ -107,8 +117,8 @@ Workers never push directly to your Git remote. Instead, OFR records verified Gi
 ### How do sandboxing, credentials, and approvals keep runs safe?
 
 - **Host vs. container isolation:** `--trusted` runs directly under your user account (`PATH`/`HOME`)—a temporary Git copy is *not* a security boundary. Docker workers (`--image`) mount only the workspace at `/work` (`HOME=/tmp`) with 2 GiB RAM, 2 CPUs, and 256 processes. Keep the Docker socket out of worker containers.
-- **Credential boundaries:** Never put secrets in `factory.yaml` or prompts. Reference environment variable names in operator YAML (`--config` or `~/.ofr/config.yaml`). Forge tokens stay in the controller and are never passed to workers; agent credentials are scoped to the selected adapter.
-- **Workflow gates vs. live tool prompts:** Human gates bind approval to the exact run version, pinned commits, and reviewed content digest (changing the workflow can block pending gates, so finish reviews before modifying `.factory/`). Because OFR invokes coding CLIs in non-interactive batch mode, it cannot forward live tool-approval prompts—configure CLI permissions ahead of time. See [SECURITY.md](../SECURITY.md).
+- Declare only secret names in factory files. Keep values out of Git and prompts. Use separate credentials for the controller and workers.
+- **Workflow gates vs. live tool prompts:** Human gates bind approval to the exact run version, pinned commits, and reviewed content digest (changing the workflow can block pending gates, so finish reviews before changing the factory definition). Because OFR invokes coding CLIs in non-interactive batch mode, it cannot forward live tool-approval prompts—configure CLI permissions ahead of time. See [SECURITY.md](../SECURITY.md).
 
 ### Why does a coding agent work locally but fail in a service Docker worker—and what happens if a run fails?
 
