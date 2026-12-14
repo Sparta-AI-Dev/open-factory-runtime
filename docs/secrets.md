@@ -14,7 +14,13 @@ Use letters, digits and underscores for names, starting with a letter or undersc
 
 ## Local development
 
-For a local test in Bash, enter the value at the hidden prompt. Run these commands in a project that declares `PACKAGE_TOKEN`.
+To verify the declaration in Bash or Zsh with a dummy value before running a task:
+
+```sh
+PACKAGE_TOKEN=demo ofr plan
+```
+
+For a local run in Bash, enter the real value at a hidden prompt in a project that declares `PACKAGE_TOKEN`.
 
 ```bash
 read -rs -p 'Package token: ' PACKAGE_TOKEN

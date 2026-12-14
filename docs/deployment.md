@@ -24,7 +24,7 @@ The [Compose example](../examples/persistence/docker/compose.yaml) runs one OFR 
 | `/config.yaml` | Read-only [deployment settings](../examples/persistence/docker/ofr.yaml) selected by `--config`. |
 | `/data` | Writable volume for SQLite and artifacts. Set both paths explicitly when the factory directory is read-only. |
 
-This example uses a mock worker and an empty workspace. To work on source repositories, [declare them in the factory](../README.md#work-across-repositories) and authorize the forge in the deployment settings. The controller fetches the code separately.
+This example uses a mock worker and an empty workspace. To work on source repositories, [declare them in the factory](repositories.md) and authorize the forge in the deployment settings. The controller fetches the code separately.
 
 ```sh
 export MONITORING_TOKEN="$(openssl rand -hex 24)"

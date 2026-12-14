@@ -89,7 +89,7 @@ Key rules to know:
 
 - **Committed files only:** Workers always receive a temporary copy of committed history (`HEAD` or `--ref`). Uncommitted working-tree edits are never included, and your local checkout is never edited in place.
 - **Origin verification:** For a single declared repository, OFR checks the local checkout’s `origin` URL (recognizing GitHub, GitLab, Bitbucket, and Azure DevOps) and blocks planning on a mismatch.
-- **Multi-repository and deferred fetching:** Non-deferred repositories are fetched at submission; `deferred: true` repositories are fetched once when first requested via `requiredRepos` on a worker or automation and remain in the shared workspace for subsequent stages. Authorize access in operator YAML (`forges.github.allow` and `token`), omit `--repo`/`--ref`/`service.revision`, and use persistent artifact storage (not `--ephemeral`). See the [cross-repository example](../README.md#work-across-repositories).
+- **Multi-repository and deferred fetching:** Non-deferred repositories are fetched at submission; `deferred: true` repositories are fetched once when first requested via `requiredRepos` on a worker or automation and remain in the shared workspace for subsequent stages. Authorize access in operator YAML (`forges.github.allow` and `token`), omit `--repo`/`--ref`/`service.revision`, and use persistent artifact storage (not `--ephemeral`). See the [cross-repository guide](repositories.md).
 
 Run `ofr plan` to inspect source selection before starting, and `ofr runs ID` to inspect the commits pinned to a run.
 

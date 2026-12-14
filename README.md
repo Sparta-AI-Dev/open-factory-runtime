@@ -11,7 +11,9 @@ One Go executable runs tasks locally or serves your application over HTTP using 
 
 [Glossary](docs/glossary.md) · [FAQ](docs/faq.md) · [CLI](docs/cli.md) · [HTTP API](docs/api.md) · [Examples](examples/README.md)
 
-## What do I configure?
+## Architecture
+
+### What do I configure?
 
 **Deploy one `.factory/` directory alongside OFR.** The service loads it at startup. One factory can work across many repositories.
 
@@ -32,71 +34,6 @@ The [Open Factory Spec](spec/upstream/SPEC.md#2-directory-layout--identity) defi
 ```
 
 Run OFR from the directory containing `.factory/`. In Docker, mount the entire folder read-only at `/project/.factory`. The service also requires `--config` for deployment settings such as storage and API clients. See the [Docker deployment example](docs/deployment.md#docker-volume).
-
-## Try a task locally
-
-[Install OFR](docs/install.md) and Git. To use this checkout before release, run `make build` with Go 1.26+ and add the repository’s `bin` directory to your PATH. In an empty directory, run
-
-```sh
-ofr init
-ofr run "Add CSV export to the orders page"
-ofr runs
-```
-
-`ofr init` creates `.factory/` in the current directory. The [default factory](templates/default) simulates four workers with no model key or code edits. Inspect a run with `ofr runs ID --logs` or `ofr runs ID --artifacts`. OFR saves run history, logs and patches in `.runtime/` alongside `.factory/`. Git ignores this generated data.
-
-## Give workers access to a secret
-
-If your workers need a token to download private packages, list its name in `.factory/factory.yaml`. Keep the value in your secret manager.
-
-```yaml
-secrets: [PACKAGE_TOKEN]
-```
-
-Set `PACKAGE_TOKEN` in OFR’s environment. OFR passes it to workers under the same name. All workers inherit this list by default. If only the engineer needs the token, put the line between the two `---` lines in `.factory/workers/engineer/worker.md` instead.
-
-Try the setup in Bash or Zsh with a dummy value.
-
-```sh
-PACKAGE_TOKEN=demo ofr plan
-```
-
-Review which variables the factory requests before deploying it. See [worker secrets](docs/secrets.md) for local, AWS, Azure and Google Cloud examples.
-
-## Work across repositories
-
-Suppose a change to the orders API also needs a client update. Declare both in `.factory/factory.yaml` and defer the client until a worker needs it.
-
-```yaml
-codeForges: [github]
-repositories:
-  - { owner: my-org, name: orders }
-  - { owner: my-org, name: client, deferred: true }
-```
-
-To fetch the client repository when the engineer starts, open `.factory/workers/engineer/worker.md`. Add `requiredRepos` between the two `---` lines at the top. Keep the existing settings and instructions.
-
-```markdown
----
-workerRole: implement
-requiredRepos: [{ owner: my-org, name: client }]
----
-
-Make focused changes in the workspace.
-```
-
-In `.runtime/config.yaml`, authorize the repositories and name the environment variable holding the forge credential.
-
-```yaml
-forges:
-  github:
-    allow: [my-org/orders, my-org/client]
-    token: GITHUB_TOKEN
-```
-
-Run `ofr plan --config .runtime/config.yaml` and `ofr run --config .runtime/config.yaml "Update the orders API and client"`. OFR fetches each repository once per run when needed. The worker sees `github/my-org/orders/` and `github/my-org/client/` in one workspace. Inspect the pinned commits with `ofr runs ID --config .runtime/config.yaml` and the combined patch with `--artifacts`. [Repository selection and approvals](docs/faq.md#how-does-ofr-know-which-repository-to-work-on)
-
-## Architecture
 
 ### Where OFR fits in a team’s stack
 
@@ -125,7 +62,7 @@ flowchart LR
     Agent <-->|Inference| Model[Configured model provider]
 ```
 
-The AgentCore adapter is experimental. A team can also use Docker workers on its own host. The local quickstart uses embedded SQLite, files and a mock worker. [Deployment and recovery](docs/architecture.md)
+The AgentCore adapter is experimental. A team can also use Docker workers on its own host. The local quickstart uses embedded SQLite, files and a mock worker. See [architecture and recovery](docs/architecture.md).
 
 ### What starts a run?
 
@@ -163,7 +100,21 @@ The following steps use the factory created by `ofr init --template webhook`.
 
 The [monitoring example](examples/triggers/webhook) illustrates filtering. A team-provided integration verifies a PagerDuty alert and sends a normalized payload. The rule starts a review when the payload includes `"severity":"high"`. The [scheduled report](examples/triggers/schedule/automations/report/automation.md) runs every minute while `ofr start` is active. Its trigger is defined in [OFS §5.4](spec/upstream/SPEC.md#L136). For CI without a running service, [use ofr dispatch](examples/README.md#ci).
 
-## Connect a web application
+## Getting started
+
+### Try a task locally
+
+[Install OFR](docs/install.md) and Git. To use this checkout before release, run `make build` with Go 1.26+ and add the repository’s `bin` directory to your PATH. In an empty directory, run
+
+```sh
+ofr init
+ofr run "Add CSV export to the orders page"
+ofr runs
+```
+
+`ofr init` creates `.factory/` in the current directory. The [default factory](templates/default) simulates four workers with no model key or code edits. Inspect a run with `ofr runs ID --logs` or `ofr runs ID --artifacts`. OFR saves run history, logs and patches in `.runtime/` alongside `.factory/`. Git ignores this generated data.
+
+### Connect a web application
 
 From this repository’s root, use the mock [approval workflow](examples/workflows/human-approval). The demo grants one local client permission to submit, read, approve and cancel runs. Generate a token and start the service in one shell.
 
@@ -181,7 +132,7 @@ curl -fsS http://127.0.0.1:8080/v1/runs \
 
 Follow the [approval walkthrough](docs/api.md) in the same shell. Stop with `kill "$listener"`. Repeat the same request and key to retrieve the original receipt. Use a new key for a new task. The management API is disabled by default. Keep tokens on the backend and use a private TLS proxy for remote access.
 
-## Run a real coding agent
+### Run a real coding agent
 
 From the directory where you ran `ofr init`, supply `CODEX_API_KEY` through the environment and use your own Docker image containing Codex. Replace `../orders` with the path to a Git checkout.
 
@@ -193,9 +144,10 @@ ofr runs ID --artifacts
 
 OFR works on a temporary copy of the committed revision and saves a patch. Real agents may incur charges. See [container boundaries](docs/containers.md), [agent examples](examples/agents/multi-agent) and [security](SECURITY.md).
 
-## More ways to use OFR
+## Documentation
 
-- Use `ofr init --template webhook` in a fresh project or [share a custom template](docs/templates.md).
-- Use [dispatch in CI, scheduled jobs and webhooks](examples/README.md).
-- See [architecture](docs/architecture.md), [deployment](docs/deployment.md), [plugins](docs/plugins.md) and the [roadmap](ROADMAP.md).
-- [Contribute](CONTRIBUTING.md) · [Apache-2.0](LICENSE) · [Upstream MIT notice](spec/upstream/LICENSE)
+- **Setup & Usage:** [Install](docs/install.md) · [CLI reference](docs/cli.md) · [HTTP API](docs/api.md) · [Examples](examples/README.md)
+- **Factory Configuration:** [Worker secrets](docs/secrets.md) · [Multiple repositories](docs/repositories.md) · [Templates](docs/templates.md) · [Plugins & custom agents](docs/plugins.md)
+- **Operations & Security:** [Architecture & recovery](docs/architecture.md) · [Persistence & deployment](docs/deployment.md) · [Container boundaries](docs/containers.md) · [Security](SECURITY.md)
+- **Reference:** [Glossary](docs/glossary.md) · [FAQ](docs/faq.md) · [OFS compatibility](docs/compatibility.md) · [Roadmap](ROADMAP.md)
+- **Project:** [Contribute](CONTRIBUTING.md) · [Apache-2.0](LICENSE) · [Upstream MIT notice](spec/upstream/LICENSE)
