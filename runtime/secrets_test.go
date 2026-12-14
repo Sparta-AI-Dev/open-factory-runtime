@@ -31,14 +31,13 @@ secrets: [PACKAGE_TOKEN]
 }
 
 func TestFactorySecretAccess(t *testing.T) {
-	t.Setenv("PACKAGE_TOKEN", "ambient")
-	t.Setenv("OFR_SECRET_PACKAGE_TOKEN", "")
+	t.Setenv("PACKAGE_TOKEN", "")
 	rt := secretFactory(t)
-	if err := rt.Ready(); err == nil || !strings.Contains(err.Error(), "OFR_SECRET_PACKAGE_TOKEN") {
+	if err := rt.Ready(); err == nil || !strings.Contains(err.Error(), "PACKAGE_TOKEN") {
 		t.Fatal(err)
 	}
-	t.Setenv("OFR_SECRET_PACKAGE_TOKEN", "granted")
-	t.Setenv("OFR_SECRET_OTHER", "not-requested")
+	t.Setenv("PACKAGE_TOKEN", "granted")
+	t.Setenv("OTHER", "not-requested")
 	rt.Check()
 	check(t, rt.Ready())
 	verify := func(want string) {
@@ -50,7 +49,7 @@ func TestFactorySecretAccess(t *testing.T) {
 		}
 	}
 	verify("granted")
-	t.Setenv("OFR_SECRET_PACKAGE_TOKEN", "rotated")
+	t.Setenv("PACKAGE_TOKEN", "rotated")
 	verify("rotated")
 	rt.Factory.Workers["lead"].Data["secrets"] = []any{}
 	b, err := rt.binding("lead", "")
@@ -78,9 +77,9 @@ func TestInlineSecretAssignmentIsRejected(t *testing.T) {
 }
 
 func TestControllerSecretsStayPrivate(t *testing.T) {
-	t.Setenv("OFR_SECRET_PACKAGE_TOKEN", "reserved")
+	const key = "PACKAGE_TOKEN"
+	t.Setenv(key, "reserved")
 	rt := secretFactory(t)
-	const key = "OFR_SECRET_PACKAGE_TOKEN"
 	for _, set := range []func(*Config){
 		func(c *Config) { c.Storage.State.ConnectionString.Env = key },
 		func(c *Config) { c.Service.Clients = map[string]Principal{"app": {Token: key}} },
@@ -114,7 +113,7 @@ func (a secretEcho) Run(_ context.Context, req plugin.Request) (string, error) {
 
 func TestNamedHarnessCredential(t *testing.T) {
 	const value = "sensitive-test-value"
-	t.Setenv("OFR_SECRET_TEAM_KEY", value)
+	t.Setenv("TEAM_KEY", value)
 	rt := secretFactory(t)
 	rt.Factory.Root["secrets"] = []any{}
 	rt.Factory.Workers["lead"].Data["harness"] = f.Map{"type": "codex", "auth": f.Map{"source": "secret", "secretName": "TEAM_KEY"}}

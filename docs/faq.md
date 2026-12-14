@@ -63,10 +63,6 @@ Run `ofr plan` first to check bindings and missing prerequisites before spending
 
 You can save defaults such as `agent`, `image` and storage paths in [`.runtime/config.yaml`](compatibility.md#operator-configuration). Pass `--config .runtime/config.yaml` to use them.
 
-### Do I need an operator file for worker secrets?
-
-No. Declare `secrets: [PACKAGE_TOKEN]` in `.factory/factory.yaml` and inject `OFR_SECRET_PACKAGE_TOKEN` into OFR. The worker receives `PACKAGE_TOKEN`. See [worker secrets](secrets.md) for local setup and cloud examples.
-
 ### How do I customize the team, prompts, skills, and human approval gates?
 
 Edit the files under `.factory/`, then run `ofr validate` from its parent directory.

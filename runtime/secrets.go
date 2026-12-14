@@ -15,13 +15,12 @@ func (rt *Runtime) workerSecret(name string) (string, error) {
 	if !secretName.MatchString(name) {
 		return "", errors.New("expected a secret name such as PACKAGE_TOKEN")
 	}
-	key := "OFR_SECRET_" + name
-	if rt.controllerCredential(key) || rt.controllerCredential(name) {
+	if rt.controllerCredential(name) {
 		return "", fmt.Errorf("controller credential %s cannot be a worker secret", name)
 	}
-	value, ok := rt.Secrets.Lookup(key)
+	value, ok := rt.Secrets.Lookup(name)
 	if !ok || value == "" {
-		return "", fmt.Errorf("set %s for worker secret %s", key, name)
+		return "", fmt.Errorf("worker secret %s is missing or empty", name)
 	}
 	return value, nil
 }

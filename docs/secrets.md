@@ -1,12 +1,14 @@
 # Worker secrets
 
-Declare names in `.factory/factory.yaml`. Keep values in your deployment’s secret manager. You can use the same factory files locally and in every cloud.
+Declare the environment variable your worker needs in `.factory/factory.yaml`. For example, a worker that downloads private packages might need a token.
 
 ```yaml
 secrets: [PACKAGE_TOKEN]
 ```
 
-Set the environment variable `OFR_SECRET_PACKAGE_TOKEN` on the process running OFR. A worker that requests the secret receives `PACKAGE_TOKEN`. The prefix marks the values the deployment grants to the factory. An unrelated variable named `PACKAGE_TOKEN` on the host does not grant access.
+Configure your secret manager to supply `PACKAGE_TOKEN` to OFR. Workers receive the same variable. Keep the value out of the factory files.
+
+**Review factory changes before deploying them.** A factory can request any environment variable available to OFR except configured controller credentials. Give the OFR process only the variables it needs.
 
 Use letters, digits and underscores for names, starting with a letter or underscore. Factory settings are inherited. To limit access to one worker, put the list in that worker’s `worker.md` between the `---` lines instead. Worker and automation lists replace inherited lists. Use `secrets: []` to clear one.
 
@@ -15,11 +17,11 @@ Use letters, digits and underscores for names, starting with a letter or undersc
 For a local test in Bash, enter the value at the hidden prompt. Run these commands in a project that declares `PACKAGE_TOKEN`.
 
 ```bash
-read -rs -p 'Package token: ' OFR_SECRET_PACKAGE_TOKEN
-export OFR_SECRET_PACKAGE_TOKEN
+read -rs -p 'Package token: ' PACKAGE_TOKEN
+export PACKAGE_TOKEN
 ofr plan
 ofr run "Check package metadata"
-unset OFR_SECRET_PACKAGE_TOKEN
+unset PACKAGE_TOKEN
 ```
 
 `ofr validate` checks the definition offline. `ofr plan` checks that requested secrets are available. OFR looks them up again before each worker starts. Missing or empty values block execution. Keep values out of commands, prompts and Git. OFR redacts exact values from worker output and rejects patches containing them. This cannot protect against a malicious worker or an encoded copy.
@@ -36,7 +38,7 @@ Grant the [task execution role](https://docs.aws.amazon.com/AmazonECS/latest/dev
 {
   "secrets": [
     {
-      "name": "OFR_SECRET_PACKAGE_TOKEN",
+      "name": "PACKAGE_TOKEN",
       "valueFrom": "arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/package-token-AbCdEf"
     }
   ]
@@ -51,7 +53,7 @@ Grant the job’s managed identity [Key Vault Secrets User](https://learn.micros
 az containerapp job secret set -g "$GROUP" -n "$JOB" \
   --secrets "package-token=keyvaultref:https://$VAULT.vault.azure.net/secrets/package-token,identityref:$IDENTITY_ID"
 az containerapp job update -g "$GROUP" -n "$JOB" \
-  --set-env-vars OFR_SECRET_PACKAGE_TOKEN=secretref:package-token
+  --set-env-vars PACKAGE_TOKEN=secretref:package-token
 ```
 
 The versionless URI follows the latest version. Allow for refresh and verify the new value with a fresh execution after rotation.
@@ -62,12 +64,12 @@ Grant the job’s service account [Secret Manager Secret Accessor](https://docs.
 
 ```sh
 gcloud run jobs update "$JOB" --region "$REGION" \
-  --update-secrets=OFR_SECRET_PACKAGE_TOKEN=package-token:3
+  --update-secrets=PACKAGE_TOKEN=package-token:3
 ```
 
 ## Agent and controller credentials
 
-To supply a model credential under a logical name, use the harness’s `auth` setting. For example, this worker gets the value of `OFR_SECRET_TEAM_KEY` as `CODEX_API_KEY`. There is no need to list `TEAM_KEY` again under `secrets`.
+To supply a model credential under a logical name, use the harness’s `auth` setting. For example, this worker gets the value of `TEAM_KEY` as `CODEX_API_KEY`. There is no need to list `TEAM_KEY` again under `secrets`.
 
 ```yaml
 harness:
@@ -78,4 +80,4 @@ harness:
 
 The default agent credential variables still work. AgentCore workers manage credentials in their own environment and reject controller-supplied secrets.
 
-Keep database, management API, forge and webhook credentials outside the worker prefix. Give them separate names and values. Keep deployment permissions and storage settings under operator control. A factory that can request secrets can use any granted name, so limit each deployment’s grants.
+OFR blocks worker requests for the environment variables configured as database, management API, forge or webhook credentials. Give these credentials separate names and values.

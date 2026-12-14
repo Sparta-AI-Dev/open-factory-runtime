@@ -45,17 +45,23 @@ ofr runs
 
 `ofr init` creates `.factory/` in the current directory. The [default factory](templates/default) simulates four workers with no model key or code edits. Inspect a run with `ofr runs ID --logs` or `ofr runs ID --artifacts`. OFR saves run history, logs and patches in `.runtime/` alongside `.factory/`. Git ignores this generated data.
 
-## Use a secret
+## Give workers access to a secret
 
-List the secret’s name in `.factory/factory.yaml`.
+If your workers need a token to download private packages, list its name in `.factory/factory.yaml`. Keep the value in your secret manager.
 
 ```yaml
 secrets: [PACKAGE_TOKEN]
 ```
 
-Set your deployment’s secret manager to supply `OFR_SECRET_PACKAGE_TOKEN` to OFR. Workers that request it receive `PACKAGE_TOKEN`. Run `ofr plan` to check the mapping. No separate `ofr.yaml` is needed for worker secrets. Keep values out of factory files.
+Set `PACKAGE_TOKEN` in OFR’s environment. OFR passes it to workers under the same name. All workers inherit this list by default. If only the engineer needs the token, put the line between the two `---` lines in `.factory/workers/engineer/worker.md` instead.
 
-[Local, AWS, Azure and Google Cloud examples](docs/secrets.md)
+Try the setup in Bash or Zsh with a dummy value.
+
+```sh
+PACKAGE_TOKEN=demo ofr plan
+```
+
+Review which variables the factory requests before deploying it. See [worker secrets](docs/secrets.md) for local, AWS, Azure and Google Cloud examples.
 
 ## Work across repositories
 

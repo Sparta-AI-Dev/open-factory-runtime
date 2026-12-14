@@ -16,7 +16,7 @@ For a request like “Add CSV export,” the **factory** describes who should wo
 | Source snapshot | A saved copy of a specific Git commit. Each fetched repository has its own snapshot for the run. |
 | Blueprint | A workflow with a start, named stages, ordered transitions and an end. A stage can contain another scope. |
 | Foreman | The worker responsible for the root scope. |
-| Worker secret | A named value the deployment supplies to a worker. For example, OFR maps `OFR_SECRET_PACKAGE_TOKEN` to `PACKAGE_TOKEN`. See [worker secrets](secrets.md). |
+| Worker secret | An environment variable a worker requests by name. The deployment supplies its value. See [worker secrets](secrets.md). |
 | Worker | A named role with instructions and execution settings, such as an engineer. |
 | Skill | Reusable instructions shared by a factory or specific to a worker. |
 | Automation | A binding between a trigger and work to perform. |
