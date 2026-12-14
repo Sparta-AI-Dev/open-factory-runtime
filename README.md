@@ -1,5 +1,6 @@
 # Open Factory Runtime
 
+[![OFR Release](https://img.shields.io/github/v/release/Sparta-AI-Dev/open-factory-runtime?include_prereleases&label=OFR)](https://github.com/Sparta-AI-Dev/open-factory-runtime/releases)
 [![Open Factory Spec v0.1](https://img.shields.io/badge/OFS-v0.1-blue)](spec/upstream/SPEC.md)
 [![Status: Experimental](https://img.shields.io/badge/status-Experimental-orange)](docs/compatibility.md)
 
